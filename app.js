@@ -1,0 +1,2615 @@
+// ============================================================================
+// KAMA CAD & ERP MOBILE PRO v1.0.12 — UI Controller (Event Delegation, Zero XSS)
+// ============================================================================
+import {
+  APP_VERSION,
+  STD_WIDTHS,
+  STD_HEIGHTS,
+  STD_THICKNESSES,
+  CAD_TYPES,
+  FINISH_OPTIONS,
+  RADIUS_KINDS,
+  ANGLE_KINDS,
+  LENGTH_KINDS
+} from './catalog.js';
+import {
+  escHtml,
+  parseNum,
+  fmtNum,
+  normalizeFinish,
+  formatFinishDisplay,
+  isW2KindFn,
+  buildDbIndex,
+  buildDbSearchHay,
+  formatDbScope,
+  DB_FACET_KEYS,
+  enrichDbItem,
+  computeDbFacetState,
+  kindAngleToFittingType,
+  expandSheetMerges,
+  parseDatabaseWorkbookWithStats,
+  tryDetectOrderHeader,
+  matchRowAgainstDb,
+  getNextPoSn,
+  runOrderAudit,
+  parseTableRows,
+  parsePastedOrderText,
+  calculateCadItem,
+  estimateRowMetrics,
+  estimateOrderTotals,
+  parseQtyNumber,
+  detectQtyUnit,
+  computeRowPricing,
+  computeOrderPricingTotals,
+  buildWhatsAppSummary,
+  stripForDesktopJson,
+  validateAndNormalizePoJson,
+  generateSecurePassword,
+  parseGistText,
+  buildGistText,
+  escapeCsvCell
+} from './engine.js';
+import {
+  idbGet,
+  idbSet,
+  getOrderHistory,
+  saveOrderToHistory,
+  deleteOrderFromHistory,
+  loadPrefs,
+  savePrefs,
+  loadGistCfg,
+  saveGistCfg,
+  clearGistToken
+} from './storage.js';
+import { extractPdfToTableRows, extractTextFromImageFile } from './pdf-extractor.js';
+import { ensureXlsx } from './vendor-loader.js';
+import { showToast, triggerToastUndo, setLoading, appAlert, appConfirm, showSheetPicker } from './ui-dialogs.js';
+
+// ---------------- Global App State ----------------
+const STATE = {
+  dbItems: [],
+  dbIndex: buildDbIndex([]),
+  dbFileName: '',
+  dbStats: null,
+  dbLimit: 60,
+  dbFilters: Object.fromEntries(DB_FACET_KEYS.map(k => [k, ''])),
+  poRows: [],
+  poSourceName: '',
+  poFilter: 'ALL',
+  poSort: 'LINE',
+  poLimit: 60,
+  coverMode: 'AUTO',
+  editingRowIdx: -1,
+  gistDevices: [],
+  gistLastRaw: null,
+  editingDevIdx: -1,
+  deferredPrompt: null,
+  waitingWorker: null,
+  undoStack: [],
+  prefs: loadPrefs()
+};
+
+const MAX_UNDO = 10;
+let _persistPoTimer = null;
+let _poSearchTimer = null;
+let _dbSearchTimer = null;
+let _reloadingForSw = false;
+let _storageWarned = false;
+let _logoTapCount = 0;
+let _logoTapTimer = null;
+let _swRegistration = null;
+
+const $ = id => document.getElementById(id);
+
+const DB_FACET_DOM = Object.freeze({
+  Family:      { sel: 'dbFFamily', wrap: 'dbWrapFamily',      label: 'Family',      unit: '' },
+  Type:        { sel: 'dbFType',   wrap: 'dbWrapType',        label: 'Type',        unit: '' },
+  FittingType: { sel: 'dbFFitType',wrap: 'dbWrapFittingType', label: 'Fitting',     unit: '' },
+  WithCover:   { sel: 'dbFWithCov',wrap: 'dbWrapWithCover',   label: 'Cover',       unit: '' },
+  CoverTH:     { sel: 'dbFCovTh',  wrap: 'dbWrapCoverTH',     label: 'Cov TH',      unit: ' mm' },
+  Finish:      { sel: 'dbFFin',    wrap: 'dbWrapFinish',      label: 'Finish',      unit: '' },
+  RungSpacing: { sel: 'dbFRungSp', wrap: 'dbWrapRungSpacing', label: 'Rung Sp',     unit: ' mm' },
+  RungSize:    { sel: 'dbFRungSz', wrap: 'dbWrapRungSize',    label: 'Rung Size',   unit: '' },
+  L:           { sel: 'dbFL',      wrap: 'dbWrapL',           label: 'L',           unit: ' mm' },
+  W1:          { sel: 'dbFW1',     wrap: 'dbWrapW1',          label: 'W1',          unit: ' mm' },
+  W2:          { sel: 'dbFW2',     wrap: 'dbWrapW2',          label: 'W2',          unit: ' mm' },
+  H:           { sel: 'dbFH',      wrap: 'dbWrapH',           label: 'H',           unit: ' mm' },
+  TH:          { sel: 'dbFTh',     wrap: 'dbWrapTH',          label: 'T',           unit: ' mm' },
+  R:           { sel: 'dbFR',      wrap: 'dbWrapR',           label: 'R',           unit: ' mm' }
+});
+
+const DB_PRESETS = Object.freeze({
+  ST_TRAY:  { Family: 'Straight', Type: 'Tray' },
+  ST_TRUNK: { Family: 'Straight', Type: 'Trunk' },
+  ST_COVER: { Family: 'Straight', Type: 'Cover' },
+  HT:       { Family: 'Fitting',  FittingType: 'H.TEE' },
+  CR:       { Family: 'Fitting',  FittingType: 'C.Reducer' },
+  HE90:     { Family: 'Fitting',  FittingType: 'H.Elbow 90' },
+  LADDER:   { Type: 'Ladder' }
+});
+
+function debounce(fn, ms, timerRef) {
+  return (...args) => {
+    clearTimeout(timerRef.id);
+    timerRef.id = setTimeout(() => fn(...args), ms);
+  };
+}
+
+// ---------------- Theme ----------------
+function applyTheme(pref) {
+  const mode = pref || 'auto';
+  const isDark = mode === 'dark' || (mode === 'auto' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+  $('btnTheme').textContent = isDark ? '☀️' : '🌙';
+  $('btnTheme').title = isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+}
+
+function toggleTheme() {
+  const curDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  STATE.prefs.theme = curDark ? 'light' : 'dark';
+  savePrefs(STATE.prefs);
+  applyTheme(STATE.prefs.theme);
+}
+
+// ---------------- Populate Dynamic Selects from Single Catalog ----------------
+function populateCatalogControls() {
+  const fillList = (id, vals) => {
+    $(id).innerHTML = vals.map(v => `<option value="${escHtml(v)}"></option>`).join('');
+  };
+  fillList('stdWidths', STD_WIDTHS);
+  fillList('stdHeights', STD_HEIGHTS);
+  fillList('stdTh', STD_THICKNESSES);
+
+  // PO Default Finish
+  $('defFin').innerHTML =
+    FINISH_OPTIONS.map(f => `<option value="${escHtml(f.code)}">${escHtml(f.label)}</option>`).join('') +
+    '<option value="ANY">Any Finish</option>';
+
+  // Calculator Finish
+  $('cFin').innerHTML =
+    FINISH_OPTIONS.map(f => `<option value="${escHtml(f.code)}">${escHtml(f.calcLabel)}</option>`).join('') +
+    '<option value="ALU">ALU (Raw Aluminum)</option>' +
+    '<option value="CUSTOM_RAL">Custom RAL Code...</option>';
+
+  // Group builder for CAD types
+  const buildTypeGroups = (predicate, useShort) => {
+    const groups = new Map();
+    for (const t of CAD_TYPES) {
+      if (!predicate(t)) continue;
+      if (!groups.has(t.group)) groups.set(t.group, []);
+      groups.get(t.group).push(t);
+    }
+    let html = '';
+    for (const [gName, items] of groups) {
+      html += `<optgroup label="${escHtml(gName)}">`;
+      for (const it of items) {
+        html += `<option value="${escHtml(it.code)}">${escHtml(useShort ? it.shortLabel : it.label)}</option>`;
+      }
+      html += '</optgroup>';
+    }
+    return html;
+  };
+
+  $('cType').innerHTML = buildTypeGroups(t => t.inCalc, false);
+  $('erCad').innerHTML = buildTypeGroups(t => t.inEdit, true);
+}
+
+// ---------------- Persistence & Undo ----------------
+function onStorageError() {
+  if (!_storageWarned) {
+    _storageWarned = true;
+    showToast('⚠️ Auto-save failed — check device storage space');
+  }
+}
+
+function schedulePersistPo() {
+  clearTimeout(_persistPoTimer);
+  _persistPoTimer = setTimeout(() => {
+    idbSet('po_rows', STATE.poRows).catch(onStorageError);
+    idbSet('po_source', STATE.poSourceName).catch(onStorageError);
+  }, 150);
+}
+
+function flushPersistPoNow() {
+  clearTimeout(_persistPoTimer);
+  idbSet('po_rows', STATE.poRows).catch(onStorageError);
+  idbSet('po_source', STATE.poSourceName).catch(onStorageError);
+}
+
+function updateDefaultsSummary() {
+  const el = $('lblDefsSummary');
+  if (!el) return;
+  const d = getDefs();
+  const modeLbl = d.CovMode === 'NO_COV' ? 'Body Only' : (d.CovMode === 'COMBINED_ONLY' ? '+W.C' : 'Auto');
+  const covPart = d.CovTH > 0 ? ` • C${fmtNum(d.CovTH)}` : '';
+  el.textContent = `${d.Fin} • R${d.R} • L${d.L}${covPart} • ${modeLbl}`;
+}
+
+function pushUndoSnapshot(label) {
+  STATE.undoStack.push({
+    label,
+    sourceName: STATE.poSourceName,
+    rows: structuredClone(STATE.poRows)
+  });
+  if (STATE.undoStack.length > MAX_UNDO) STATE.undoStack.shift();
+}
+
+function performUndo() {
+  const snap = STATE.undoStack.pop();
+  if (!snap) return;
+  STATE.poRows = snap.rows;
+  STATE.poSourceName = snap.sourceName;
+  syncPoDataChanged(false);
+  showToast('Undone ✓');
+}
+
+function saveCurrentPrefsFromUi() {
+  STATE.prefs = {
+    ...STATE.prefs,
+    defFin: $('defFin').value,
+    defR: parseNum($('defR').value) || 200,
+    defL: parseNum($('defL').value) || 3000,
+    defCovTh: parseNum($('defCovTh').value) || 0,
+    coverMode: STATE.coverMode
+  };
+  savePrefs(STATE.prefs);
+}
+
+function getDefs() {
+  return {
+    Fin: $('defFin').value || 'HDG50',
+    R: parseNum($('defR').value) || 200,
+    L: parseNum($('defL').value) || 3000,
+    CovTH: parseNum($('defCovTh').value) || 0,
+    CovMode: STATE.coverMode
+  };
+}
+
+// ---------------- Modal & Navigation Management (with Back button + Esc) ----------------
+function openModal(id) {
+  const el = $(id);
+  if (!el || el.classList.contains('open')) return;
+  el.classList.add('open');
+  if (history.pushState) {
+    history.pushState({ modal: id }, '');
+  }
+}
+
+function closeModal(id, fromPop = false) {
+  const el = $(id);
+  if (!el || !el.classList.contains('open')) return;
+  el.classList.remove('open');
+  if (!fromPop && history.state && history.state.modal === id) {
+    history.back();
+  }
+}
+
+function closeTopModal(fromPop = false) {
+  const openModals = [...document.querySelectorAll('.modal-bg.open')].filter(m => m.id !== 'mdlConfirm' && m.id !== 'mdlSheetPicker');
+  if (openModals.length === 0) return false;
+  closeModal(openModals[openModals.length - 1].id, fromPop);
+  return true;
+}
+
+function applyAdminVisibility(unlocked) {
+  const on = Boolean(unlocked);
+  const navAdmin = $('navAdmin');
+  const bottomNav = $('bottomNav');
+  if (navAdmin) navAdmin.hidden = !on;
+  if (bottomNav) bottomNav.classList.toggle('has-admin', on);
+  if (!on && $('tab-admin')?.classList.contains('active')) {
+    switchTab('po');
+  }
+}
+
+function setAdminUnlocked(unlocked, notify = true) {
+  STATE.prefs.adminUnlocked = Boolean(unlocked);
+  savePrefs(STATE.prefs);
+  applyAdminVisibility(STATE.prefs.adminUnlocked);
+  if (notify) {
+    showToast(STATE.prefs.adminUnlocked ? '🔓 Admin Gist tab enabled' : '🔒 Admin Gist tab hidden');
+  }
+}
+
+function switchTab(id) {
+  const validTabs = ['po', 'db', 'calc', 'admin'];
+  if (!validTabs.includes(id)) id = 'po';
+  if (id === 'admin' && !STATE.prefs.adminUnlocked) {
+    setAdminUnlocked(true, false);
+  }
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => {
+    const active = b.dataset.tab === id;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  const target = $('tab-' + id);
+  if (target) target.classList.add('active');
+  if (id === 'db') renderDbSearch();
+  if (id === 'calc') updateCalc();
+  if (id === 'admin' && STATE.gistDevices.length === 0) fetchGistLive(true);
+}
+
+function applyTabFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('admin') === '1') {
+    setAdminUnlocked(true, false);
+  }
+  const hash = (window.location.hash || '').replace(/^#/, '').toLowerCase();
+  if (['po', 'db', 'calc', 'admin'].includes(hash)) {
+    switchTab(hash);
+  }
+}
+
+async function copyText(t, toastMsg = 'Copied ✓') {
+  try {
+    await navigator.clipboard.writeText(t);
+    showToast(toastMsg);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = t;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); showToast(toastMsg); }
+    catch { showToast('Auto-copy failed'); }
+    ta.remove();
+  }
+}
+
+// ---------------- DB Badges & Stats ----------------
+function rebuildDbIndexAndEnsureHay() {
+  for (const d of STATE.dbItems) {
+    enrichDbItem(d);
+  }
+  STATE.dbIndex = buildDbIndex(STATE.dbItems);
+}
+
+function populateDbFinishesAndStats() {
+  const finSet = new Set();
+  let st = 0, fit = 0, cov = 0, oth = 0;
+  for (const d of STATE.dbItems) {
+    const f = d._f || enrichDbItem(d)._f;
+    if (f.Finish) finSet.add(f.Finish);
+    if (f.Type === 'Cover') cov++;
+    else if (f.Type === 'C-Channel' || f.Type === 'Ladder') oth++;
+    else if (f.Family === 'Straight') st++;
+    else fit++;
+  }
+  const sortedFins = [...finSet].sort();
+
+  const statsEl = $('dbStatsBar');
+  if (STATE.dbItems.length > 0) {
+    const s = STATE.dbStats;
+    const skippedTotal = s ? (s.duplicates + s.skippedNoWidth + s.skippedOtherKind) : 0;
+    statsEl.innerHTML = `
+      <span class="stat-pill">Straight: ${st}</span>
+      <span class="stat-pill">Fittings: ${fit}</span>
+      <span class="stat-pill">Covers: ${cov}</span>
+      ${oth > 0 ? `<span class="stat-pill">C-Chan/Ladder: ${oth}</span>` : ''}
+      <span class="stat-pill">Finishes: ${sortedFins.length}</span>
+      ${s && s.duplicates > 0 ? `<span class="stat-pill warn">Duplicates skipped: ${s.duplicates}</span>` : ''}
+      ${s && skippedTotal - s.duplicates > 0 ? `<span class="stat-pill warn">Skipped: ${skippedTotal - s.duplicates}</span>` : ''}
+    `;
+  } else {
+    statsEl.innerHTML = '';
+  }
+}
+
+function updateTopDbBadge() {
+  const chip = $('btnTopDb');
+  const lbl = $('lblTopDb');
+  if (STATE.dbItems.length > 0) {
+    chip.classList.add('ready');
+    lbl.textContent = `DB: ${STATE.dbItems.length}`;
+    $('lblDbCount').textContent = `${STATE.dbItems.length} saved items`;
+    $('lblDbMeta').textContent = `Saved locally (Offline Ready): ${STATE.dbFileName || 'Data Base.xlsx'}`;
+  } else {
+    chip.classList.remove('ready');
+    lbl.textContent = 'Load Database';
+    $('lblDbCount').textContent = '0 items';
+    $('lblDbMeta').innerHTML = 'Upload <span class="mono">Data Base.xlsx</span> or <span class="mono">Data Base 2.xlsx</span> once and it will stay saved offline on your device.';
+  }
+  populateDbFinishesAndStats();
+}
+
+// ---------------- PO Rendering (Decoupled Audit/Persist vs Search/Sort!) ----------------
+function getStatusBadgeClass(st) {
+  if (st === 'EXACT MATCH') return 'b-match';
+  if (st === 'BODY+COV MATCH') return 'b-bodycov';
+  if (st === 'GEN COVER' || st === 'GEN BOTH') return 'b-gencov';
+  if (st && st.startsWith('GEN')) return 'b-gen';
+  if (st === 'DIFF FINISH' || st === 'DIFF COV TH') return 'b-diff';
+  if (st === 'CHECK DIMS') return 'b-check';
+  return 'b-non';
+}
+
+function getCardStatusClass(st) {
+  if (st === 'EXACT MATCH' || st === 'BODY+COV MATCH') return 'st-match';
+  if (st && st.startsWith('GEN')) return 'st-gen';
+  if (st === 'DIFF FINISH' || st === 'DIFF COV TH') return 'st-diff';
+  if (st === 'CHECK DIMS') return 'st-check';
+  return 'st-non';
+}
+
+function syncPoDataChanged(resetLimit = false) {
+  const rows = STATE.poRows;
+  const aud = runOrderAudit(rows);
+  if (resetLimit) STATE.poLimit = 60;
+  schedulePersistPo();
+
+  let mCnt = 0, gCnt = 0, rCnt = 0;
+  for (const r of rows) {
+    const isM = r.Status === 'EXACT MATCH' || r.Status === 'BODY+COV MATCH';
+    const isG = r.Status && r.Status.startsWith('GEN');
+    if (isM) mCnt++;
+    else if (isG) gCnt++;
+    else rCnt++;
+  }
+  $('kpiAll').textContent = rows.length;
+  $('kpiMatch').textContent = mCnt;
+  $('kpiMiss').textContent = gCnt;
+  $('kpiRev').textContent = rCnt;
+  $('lblPoSource').textContent = STATE.poSourceName || 'No order loaded';
+  $('lblPoSource').title = STATE.poSourceName || '';
+
+  const hasRows = rows.length > 0;
+  ['btnOpenExport', 'btnExpXlsx', 'btnExpCsv', 'btnExpJson', 'btnShareWa', 'btnPrintPo'].forEach(id => {
+    if ($(id)) $(id).disabled = !hasRows;
+  });
+  $('poBulkBar').hidden = !hasRows;
+
+  const noDbBar = $('poNoDbBar');
+  if (noDbBar) noDbBar.hidden = !(hasRows && STATE.dbItems.length === 0);
+
+  const ab = $('auditBar');
+  if (hasRows) {
+    ab.hidden = false;
+    ab.className = 'audit-bar ' + (aud.blocked > 0 ? 'danger' : (aud.warn > 0 || aud.dup.length || aud.gap.length ? '' : 'clean'));
+    ab.textContent = '🛡️ ' + aud.text;
+  } else {
+    ab.hidden = true;
+  }
+
+  const totBar = $('poTotalsBar');
+  if (totBar) {
+    if (hasRows) {
+      const tot = estimateOrderTotals(rows);
+      if (tot.calcCount > 0) {
+        const wtDisplay = tot.totalWtKg >= 1000
+          ? `${tot.totalWtKg.toFixed(1)} kg (${(tot.totalWtKg / 1000).toFixed(2)} t)`
+          : `${tot.totalWtKg.toFixed(1)} kg`;
+        totBar.hidden = false;
+        const prTot = computeOrderPricingTotals(rows);
+        const priceHtml = prTot.pricedCount > 0
+          ? `<span class="po-tot-price">💰 Subtotal: ${prTot.totalEgp.toFixed(2)} EGP • Total (+14% VAT): ${prTot.grandTotalEgp.toFixed(2)} EGP</span>`
+          : '';
+        totBar.innerHTML = `
+          <div class="po-tot-metrics">
+            <span class="po-tot-pill">⚖️ Net Wt: <b>${escHtml(wtDisplay)}</b></span>
+            <span class="po-tot-pill">🎨 Paint Area: <b>${tot.totalAreaM2.toFixed(1)} m²</b></span>
+            ${priceHtml}
+          </div>
+          <span class="muted">Est. across ${tot.calcCount}/${rows.length} CAD item(s)</span>
+        `;
+      } else {
+        totBar.hidden = true;
+      }
+    } else {
+      totBar.hidden = true;
+    }
+  }
+
+  renderPoListOnly();
+}
+
+function statusSortRank(st) {
+  if (st === 'CHECK DIMS') return 0;
+  if (st === 'DIFF FINISH' || st === 'DIFF COV TH') return 1;
+  if (st && st.startsWith('GEN')) return 2;
+  if (st === 'BODY+COV MATCH') return 3;
+  if (st === 'EXACT MATCH') return 4;
+  return 5;
+}
+
+// Fast read-only renderer called on filter/search/sort (ZERO IndexedDB writes!)
+function renderPoListOnly() {
+  document.querySelectorAll('.kpi-card').forEach(c => {
+    const active = c.dataset.flt === STATE.poFilter;
+    c.classList.toggle('active', active);
+    c.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+
+  const rows = STATE.poRows;
+  const listEl = $('poList');
+  if (rows.length === 0) {
+    listEl.innerHTML = `<div class="card empty-state">
+      <div class="big">📱</div>
+      <b>Ready to Parse &amp; Match Orders on Mobile</b><br>
+      1. Upload <span class="mono">Data Base.xlsx</span> once in the <b>Database</b> tab (saved offline).<br>
+      2. Import an <b>Excel / CSV</b> or <b>PDF</b> order, paste order text, or add items manually.<br>
+      3. Review matches and export <span class="mono">.json</span> to open directly in KAMA Desktop via <b>Load Order</b>.
+    </div>`;
+    return;
+  }
+
+  const qRaw = ($('poSearchQ').value || '').trim().toLowerCase();
+  $('btnClearPoSearch').hidden = !qRaw;
+  const qToks = qRaw ? qRaw.split(/\s+/).filter(Boolean) : [];
+
+  const filtered = rows.map((r, idx) => ({ r, idx })).filter(({ r }) => {
+    const isM = r.Status === 'EXACT MATCH' || r.Status === 'BODY+COV MATCH';
+    const isG = r.Status && r.Status.startsWith('GEN');
+    if (STATE.poFilter === 'MATCH' && !isM) return false;
+    if (STATE.poFilter === 'MISSING' && !isG) return false;
+    if (STATE.poFilter === 'REVIEW' && (isM || isG)) return false;
+    if (qToks.length) {
+      const hay = `${r.PoSn} ${r.ClientDesc} ${r.CadType} ${r.LineType} ${r.W1} ${r.W2} ${r.H} ${r.TH} ${r.Finish} ${r.SapMain} ${r.SapCover} ${r.AuditFlags} ${r.Status} ${r.MatchNote}`.toLowerCase();
+      if (!qToks.every(t => hay.includes(t))) return false;
+    }
+    return true;
+  });
+
+  if (STATE.poSort === 'STATUS') {
+    filtered.sort((a, b) => statusSortRank(a.r.Status) - statusSortRank(b.r.Status) || a.r.LineNo - b.r.LineNo);
+  } else if (STATE.poSort === 'WIDTH_DESC') {
+    filtered.sort((a, b) => (b.r.W1 || 0) - (a.r.W1 || 0) || a.r.LineNo - b.r.LineNo);
+  } else if (STATE.poSort === 'TYPE') {
+    filtered.sort((a, b) => String(a.r.CadType).localeCompare(String(b.r.CadType)) || a.r.LineNo - b.r.LineNo);
+  }
+
+  if (filtered.length === 0) {
+    listEl.innerHTML = `<div class="card empty-state">No items match this filter.</div>`;
+    return;
+  }
+
+  const shown = filtered.slice(0, STATE.poLimit);
+  let html = shown.map(({ r, idx }) => {
+    const flags = r.AuditFlags ? String(r.AuditFlags).split('|').map(x => x.trim()).filter(Boolean) : [];
+    const isBlk = r.HasHardBlock || r.Status === 'CHECK DIMS';
+    const w2Tag = (isW2KindFn(r.CadType) && r.W2 > 0) ? `<span class="spec-tag w2">W2=${fmtNum(r.W2)}</span>` : '';
+    const hTag = r.H > 0 ? `<span class="spec-tag">H=${fmtNum(r.H)}</span>` : '';
+    const rTag = r.R > 0 ? `<span class="spec-tag">R=${fmtNum(r.R)}</span>` : '';
+    const lTag = r.L > 0 ? `<span class="spec-tag">L=${fmtNum(r.L)}</span>` : '';
+    const covTag = r.WithCover ? `<span class="spec-tag cov">+Cov${r.CoverTH > 0 ? '(' + fmtNum(r.CoverTH) + ')' : ''}</span>` : '';
+    const sapTag = r.SapMain ? `<button type="button" class="spec-tag sap" data-action="copy" data-copy="${escHtml(r.SapMain)}">SAP: ${escHtml(r.SapMain)}</button>` : '';
+    const covSapTag = r.SapCover ? `<button type="button" class="spec-tag sap" data-action="copy" data-copy="${escHtml(r.SapCover)}">Cov: ${escHtml(r.SapCover)}</button>` : '';
+    const qtyTag = r.QtyText ? `<button type="button" class="spec-tag qty" data-action="edit-qty" data-idx="${idx}" title="Tap to edit quantity">${escHtml(r.QtyText)}</button>` : '';
+    const flagHtml = flags.length
+      ? `<div class="audit-tags">${flags.map(f => `<span class="a-tag ${f.startsWith('CHECK:') || f.startsWith('PO SAP') ? 'red' : ''}">${escHtml(f)}</span>`).join('')}</div>`
+      : '';
+
+    let quickFixHtml = '';
+    if (r.CadType === 'VE' || r.CadType === 'VE_COV') {
+      const suf = r.CadType === 'VE_COV' ? '_COV' : '';
+      quickFixHtml = `<div class="quick-fix">
+        <button type="button" class="btn btn-xs btn-sky" data-action="quick-type" data-idx="${idx}" data-cad="VOE${suf}">⬆️ Set VOE${suf} (Outside)</button>
+        <button type="button" class="btn btn-xs btn-teal" data-action="quick-type" data-idx="${idx}" data-cad="VIE${suf}">⬇️ Set VIE${suf} (Inside)</button>
+      </div>`;
+    } else if (r._suggestedSap && r._suggestedType === 'FINISH') {
+      quickFixHtml = `<div class="quick-fix">
+        <button type="button" class="btn btn-xs btn-amber" data-action="accept-alt" data-idx="${idx}">✅ Accept Alt (${escHtml(r._suggestedFin)} — ${escHtml(r._suggestedSap)})</button>
+      </div>`;
+    } else if (r._suggestedSap && r._suggestedType === 'COVTH') {
+      quickFixHtml = `<div class="quick-fix">
+        <button type="button" class="btn btn-xs btn-amber" data-action="accept-alt" data-idx="${idx}">✅ Accept Cover TH +C${fmtNum(r._suggestedCovTh)} (${escHtml(r._suggestedSap)})</button>
+      </div>`;
+    }
+
+    const pr = computeRowPricing(r);
+    const curUnit = detectQtyUnit(r.QtyText);
+    const est = estimateRowMetrics(r);
+    const showSuggestSap = est && (String(r.Status || '').startsWith('GEN') || r.Status === 'DIFF FINISH' || r.Status === 'DIFF COV TH');
+    const suggestSapHtml = showSuggestSap
+      ? `<div class="po-sap-suggest ${est.isOver40 ? 'over40' : ''}">
+          <span class="po-sap-suggest-txt"><span class="po-sap-suggest-lbl">SAP (${est.sapLen}/40):</span>${escHtml(est.sapName)}</span>
+          <button type="button" class="btn btn-xs btn-sky no-print" data-action="copy" data-copy="${escHtml(est.sapName)}">📋 Copy</button>
+        </div>`
+      : '';
+
+    return `<div class="po-card ${getCardStatusClass(r.Status)}">
+      <div class="po-top">
+        <div class="po-left">
+          <input type="checkbox" class="po-chk" data-action="toggle-sel" data-idx="${idx}" aria-label="Select item ${r.LineNo}" ${r.Selected ? 'checked' : ''} ${isBlk ? 'disabled' : ''}>
+          <span class="sn-pill">#${r.LineNo}${r.PoSn ? ' (SN ' + escHtml(r.PoSn) + ')' : ''}</span>
+          <span class="st-badge ${getStatusBadgeClass(r.Status)}">${escHtml(r.Status)}</span>
+        </div>
+        <div class="po-card-actions no-print">
+          ${est ? `<button type="button" class="btn btn-xs" data-action="open-po-calc" data-idx="${idx}" title="Open in CAD Calculator">📐</button>` : ''}
+          ${r.W1 > 0 && r.CadType !== 'HARDWARE' ? `<button type="button" class="btn btn-xs" data-action="open-po-db" data-idx="${idx}" title="Search closest match in Database">🔍</button>` : ''}
+          <button type="button" class="btn btn-xs" data-action="edit-row" data-idx="${idx}">✏️ Edit</button>
+        </div>
+      </div>
+      <div class="po-desc">${escHtml(r.ClientDesc)}</div>
+      <div class="po-specs">
+        <span class="spec-tag type">${escHtml(r.CadType)} (${escHtml(r.LineType)})</span>
+        ${r.W1 > 0 ? `<span class="spec-tag">W1=${fmtNum(r.W1)}</span>` : ''}
+        ${w2Tag}${hTag}
+        ${r.TH > 0 ? `<span class="spec-tag">TH=${fmtNum(r.TH)}</span>` : ''}
+        ${rTag}${lTag}${covTag}
+        <span class="spec-tag fin">${escHtml(r.Finish)}</span>
+        ${qtyTag}${sapTag}${covSapTag}
+      </div>
+      ${flagHtml}
+      <div class="po-note">${escHtml(r.MatchNote)}</div>
+      ${suggestSapHtml}
+      <div class="po-price-bar no-print">
+        <div class="po-price-inputs">
+          <span class="po-price-lbl">Qty</span>
+          <input type="number" inputmode="decimal" min="0" step="any" class="po-price-inp" style="width:74px;" data-price-action="qty-num" data-idx="${idx}" value="${pr.qty > 0 ? escHtml(String(pr.qty)) : ''}" aria-label="Quantity for item ${r.LineNo}">
+          <select class="po-price-inp" style="width:70px;" data-price-action="qty-unit" data-idx="${idx}" aria-label="Unit for item ${r.LineNo}">
+            <option value="Pcs" ${curUnit === 'Pcs' ? 'selected' : ''}>Pcs</option>
+            <option value="M" ${curUnit === 'M' ? 'selected' : ''}>M</option>
+          </select>
+          <span class="po-price-lbl">× Price</span>
+          <input type="number" inputmode="decimal" min="0" step="0.01" class="po-price-inp" data-price-action="unit-price" data-idx="${idx}" value="${pr.unitPrice > 0 ? escHtml(String(pr.unitPrice)) : ''}" placeholder="0.00" aria-label="Unit price for item ${r.LineNo}">
+        </div>
+        <span class="po-line-total" data-line-total="${idx}">= ${pr.lineTotal.toFixed(2)} EGP</span>
+      </div>
+      ${quickFixHtml}
+    </div>`;
+  }).join('');
+
+  if (filtered.length > shown.length) {
+    html += `<button type="button" class="btn btn-full no-print" data-action="po-load-more">Show More (${filtered.length - shown.length} remaining)</button>`;
+  }
+  listEl.innerHTML = html;
+}
+
+// ---------------- PO Actions ----------------
+function rematchAll(forceDefaults) {
+  if (STATE.poRows.length === 0) return;
+  const defs = getDefs();
+  for (const r of STATE.poRows) {
+    if (defs.Fin === 'ANY') {
+      r.Finish = 'ANY';
+    } else if (forceDefaults || !r._hasExpFin || !r.Finish || r.Finish === 'ANY') {
+      r.Finish = defs.Fin;
+      if (forceDefaults) r._hasExpFin = false;
+    }
+    if ((forceDefaults || !r._hasExpR || r.R <= 0) && RADIUS_KINDS.has(r.CadType)) {
+      r.R = defs.R;
+      if (forceDefaults) r._hasExpR = false;
+    }
+    if ((forceDefaults || !r._hasExpL || r.L <= 0) && ['ST', 'SD', 'SC_COV', 'CCHAN', 'LADDER'].includes(r.CadType)) {
+      r.L = defs.L;
+      if (forceDefaults) r._hasExpL = false;
+    }
+    if (defs.CovMode === 'AUTO') {
+      r.WithCover = r.OrigWithCover;
+      r.CoverTH = r.OrigCoverTH;
+    }
+    if (forceDefaults && defs.CovTH > 0) {
+      if (r.WithCover || defs.CovMode === 'COMBINED_ONLY') r.CoverTH = defs.CovTH;
+      if (r.CadType.endsWith('_COV') && r.OrigTH <= 0) r.TH = defs.CovTH;
+    }
+    matchRowAgainstDb(r, STATE.dbIndex, defs.CovMode, defs.CovTH);
+  }
+  syncPoDataChanged(false);
+  showToast(forceDefaults ? 'Defaults forced & re-matched ✓' : 'Smart re-match complete ✓');
+}
+
+function quickFixRowType(idx, newCad) {
+  const r = STATE.poRows[idx];
+  if (!r) return;
+  pushUndoSnapshot('Convert Elbow Type');
+  r.CadType = newCad;
+  const defs = getDefs();
+  matchRowAgainstDb(r, STATE.dbIndex, defs.CovMode, defs.CovTH);
+  syncPoDataChanged(false);
+  showToast(`Converted to ${newCad} ✓`, { onUndo: performUndo });
+}
+
+function acceptSuggestedAlternative(idx) {
+  const r = STATE.poRows[idx];
+  if (!r || !r._suggestedSap) return;
+  pushUndoSnapshot('Accept Alternative');
+  if (r._suggestedType === 'FINISH' && r._suggestedFin) {
+    r.Finish = r._suggestedFin;
+    r._hasExpFin = true;
+  } else if (r._suggestedType === 'COVTH' && r._suggestedCovTh > 0) {
+    r.CoverTH = r._suggestedCovTh;
+    r.OrigCoverTH = r._suggestedCovTh;
+  }
+  const defs = getDefs();
+  matchRowAgainstDb(r, STATE.dbIndex, defs.CovMode, defs.CovTH);
+  syncPoDataChanged(false);
+  showToast('Alternative accepted & re-matched ✓', { onUndo: performUndo });
+}
+
+function onEditRowCadChange() {
+  const k = $('erCad').value;
+  const lineEl = $('erLine');
+  if (k.endsWith('_COV')) lineEl.value = 'Cover';
+  else if (k === 'SD') lineEl.value = 'Trunk';
+  else if (k === 'CCHAN') lineEl.value = 'C-Chan';
+  else if (k === 'LADDER') lineEl.value = 'Ladder';
+  else if (k === 'HARDWARE') lineEl.value = 'Hardware';
+  else if (['Cover', 'Hardware', 'C-Chan'].includes(lineEl.value)) lineEl.value = 'Tray';
+
+  const w2En = isW2KindFn(k);
+  $('erW2').disabled = !w2En;
+  $('erW2Wrap').style.opacity = w2En ? '1' : '0.45';
+
+  const rEn = RADIUS_KINDS.has(k);
+  $('erR').disabled = !rEn;
+  $('erRWrap').style.opacity = rEn ? '1' : '0.45';
+
+  const aEn = ANGLE_KINDS.has(k);
+  $('erAng').disabled = !aEn;
+  $('erAngWrap').style.opacity = aEn ? '1' : '0.45';
+
+  const lEn = LENGTH_KINDS.has(k);
+  $('erL').disabled = !lEn;
+  $('erLWrap').style.opacity = lEn ? '1' : '0.45';
+
+  const covOn = $('erCov').checked && !k.endsWith('_COV') && !['LADDER', 'CCHAN', 'HARDWARE'].includes(k);
+  $('erCov').disabled = k.endsWith('_COV') || ['LADDER', 'CCHAN', 'HARDWARE'].includes(k);
+  $('erCovTh').disabled = !covOn;
+  $('erCovThWrap').style.opacity = covOn ? '1' : '0.45';
+}
+
+function openAddManualRow() {
+  STATE.editingRowIdx = -1;
+  const defs = getDefs();
+  $('editRowTitle').textContent = '➕ Add New Order Item';
+  $('erDesc').value = '';
+  $('erCad').value = 'ST';
+  $('erLine').value = 'Tray';
+  $('erW1').value = 300;
+  $('erW2').value = 0;
+  $('erH').value = 100;
+  $('erTH').value = 1.5;
+  $('erR').value = defs.R;
+  $('erAng').value = 90;
+  $('erL').value = defs.L;
+  $('erFin').value = defs.Fin === 'ANY' ? 'HDG50' : defs.Fin;
+  $('erQty').value = '1 Pcs';
+  $('erSn').value = getNextPoSn(STATE.poRows);
+  $('erPoSap').value = '';
+  $('erPrice').value = '';
+  $('erCov').checked = false;
+  $('erCovTh').value = '';
+  $('btnDelEditRow').hidden = true;
+  onEditRowCadChange();
+  openModal('mdlEditRow');
+}
+
+function openEditRow(idx, focusFieldId = null) {
+  const r = STATE.poRows[idx];
+  if (!r) return;
+  STATE.editingRowIdx = idx;
+  $('editRowTitle').textContent = `Edit Item #${r.LineNo}${r.PoSn ? ' (SN ' + r.PoSn + ')' : ''}`;
+  $('erDesc').value = r.ClientDesc || '';
+  $('erCad').value = r.CadType || 'ST';
+  $('erLine').value = r.LineType || 'Tray';
+  $('erW1').value = r.W1 || 0;
+  $('erW2').value = r.W2 || 0;
+  $('erH').value = r.H || 0;
+  $('erTH').value = r.TH || 0;
+  $('erR').value = r.R || 0;
+  $('erAng').value = r.Angle || 90;
+  $('erL').value = r.L || 0;
+  $('erFin').value = r.Finish || 'HDG50';
+  $('erQty').value = r.QtyText || '';
+  $('erPrice').value = r.UnitPrice > 0 ? String(r.UnitPrice) : '';
+  $('erSn').value = r.PoSn || '';
+  $('erPoSap').value = r.PoSap || '';
+  $('erCov').checked = Boolean(r.WithCover);
+  $('erCovTh').value = r.CoverTH || '';
+  $('btnDelEditRow').hidden = false;
+  onEditRowCadChange();
+  openModal('mdlEditRow');
+  if (focusFieldId) setTimeout(() => $(focusFieldId)?.focus(), 100);
+}
+
+function saveEditedRow() {
+  const defs = getDefs();
+  const cad = $('erCad').value;
+  const line = $('erLine').value;
+  const w1 = parseNum($('erW1').value);
+  const w2 = isW2KindFn(cad) ? parseNum($('erW2').value) : 0;
+  const h = cad.endsWith('_COV') ? 0 : parseNum($('erH').value);
+  const th = parseNum($('erTH').value);
+  const rad = RADIUS_KINDS.has(cad) ? parseNum($('erR').value) : 0;
+  const ang = ANGLE_KINDS.has(cad) ? (parseNum($('erAng').value) || 90) : 90;
+  const len = LENGTH_KINDS.has(cad) ? parseNum($('erL').value) : 0;
+  const fin = normalizeFinish($('erFin').value) || defs.Fin;
+  const qty = $('erQty').value.trim();
+  const sn = $('erSn').value.trim();
+  const poSap = $('erPoSap').value.trim();
+  const price = Math.max(0, parseNum($('erPrice').value));
+  const cov = $('erCov').checked && !cad.endsWith('_COV') && !['LADDER', 'CCHAN', 'HARDWARE'].includes(cad);
+  const cth = parseNum($('erCovTh').value);
+  let desc = $('erDesc').value.trim();
+  if (!desc) desc = `${fin} ${cad} W${fmtNum(w1)}${w2 > 0 ? '-' + fmtNum(w2) : ''} H${fmtNum(h)} TH${fmtNum(th)}`;
+
+  pushUndoSnapshot('Edit Item');
+  if (STATE.editingRowIdx >= 0) {
+    const r = STATE.poRows[STATE.editingRowIdx];
+    r.ClientDesc = desc; r.CadType = cad; r.LineType = line;
+    r.W3 = (cad === 'HT' || cad === 'HT_COV') ? (r.W1 === w1 && r.W3 > 0 ? r.W3 : w1) : 0;
+    r.W1 = w1; r.W2 = w2; r.UnitPrice = price;
+    r.H = h; r.TH = th; r.OrigTH = th; r.R = rad; r.Angle = ang; r.L = len;
+    r.Finish = fin; r.QtyText = qty; r.PoSn = sn; r.PoSap = poSap;
+    r.WithCover = cov; r.OrigWithCover = cov; r.CoverTH = cth; r.OrigCoverTH = cth;
+    r._hasExpFin = true; r._hasExpR = rad > 0; r._hasExpL = len > 0;
+    if (r.W2 > 0) r.MissingW2 = false;
+    matchRowAgainstDb(r, STATE.dbIndex, defs.CovMode, defs.CovTH);
+  } else {
+    const r = {
+      UnitPrice: price,
+      LineNo: STATE.poRows.length + 1, Selected: false, Status: '', ClientDesc: desc, QtyText: qty,
+      CadType: cad, LineType: line, W1: w1, W2: w2, W3: (cad === 'HT' || cad === 'HT_COV') ? w1 : 0,
+      H: h, TH: th, R: rad, Angle: ang, L: len, WithCover: cov, CoverTH: cth, Finish: fin,
+      SapMain: '', SapCover: '', SapScope: '', MatchNote: '', GenOutput: '', GenAction: 'NONE',
+      OrigWithCover: cov, OrigCoverTH: cth, OrigTH: th, MissingW2: false,
+      PoSn: sn, PoSap: poSap, BaseAuditFlags: '', AuditFlags: '', HasHardBlock: false,
+      _hasExpFin: true, _hasExpR: rad > 0, _hasExpL: len > 0
+    };
+    matchRowAgainstDb(r, STATE.dbIndex, defs.CovMode, defs.CovTH);
+    STATE.poRows.push(r);
+    if (!STATE.poSourceName) STATE.poSourceName = 'Manual_Order_' + new Date().toISOString().slice(0, 10);
+  }
+  closeModal('mdlEditRow');
+  syncPoDataChanged(false);
+  showToast('Saved & re-matched ✓', { onUndo: performUndo });
+}
+
+function deleteEditedRow() {
+  if (STATE.editingRowIdx < 0) return;
+  pushUndoSnapshot('Delete Item');
+  STATE.poRows.splice(STATE.editingRowIdx, 1);
+  STATE.poRows.forEach((r, i) => { r.LineNo = i + 1; });
+  closeModal('mdlEditRow');
+  syncPoDataChanged(false);
+  showToast('Item deleted', { onUndo: performUndo });
+}
+
+function openBulkEditModal() {
+  const cnt = STATE.poRows.filter(r => r.Selected).length;
+  if (cnt === 0) { showToast('Select at least one item first'); return; }
+  $('bulkTitle').textContent = `✏️ Bulk Edit ${cnt} Selected Item(s)`;
+  ['bkFin', 'bkLine', 'bkTh', 'bkL', 'bkR', 'bkCov', 'bkCovTh'].forEach(id => { $(id).value = ''; });
+  openModal('mdlBulk');
+}
+
+function applyBulkEdit() {
+  const fin = normalizeFinish($('bkFin').value);
+  const line = $('bkLine').value;
+  const th = parseNum($('bkTh').value);
+  const len = parseNum($('bkL').value);
+  const rad = parseNum($('bkR').value);
+  const covAct = $('bkCov').value;
+  const covTh = parseNum($('bkCovTh').value);
+  const defs = getDefs();
+
+  pushUndoSnapshot('Bulk Edit');
+  let upd = 0;
+  for (const r of STATE.poRows) {
+    if (!r.Selected) continue;
+    if (fin) { r.Finish = fin; r._hasExpFin = true; }
+    if (line && !r.CadType.endsWith('_COV')) r.LineType = line;
+    if (th > 0) { r.TH = th; r.OrigTH = th; }
+    if (len > 0 && LENGTH_KINDS.has(r.CadType)) { r.L = len; r._hasExpL = true; }
+    if (rad > 0 && RADIUS_KINDS.has(r.CadType)) { r.R = rad; r._hasExpR = true; }
+    if (covAct === 'ON' && !r.CadType.endsWith('_COV') && !['LADDER', 'CCHAN', 'HARDWARE'].includes(r.CadType)) {
+      r.WithCover = true; r.OrigWithCover = true;
+    } else if (covAct === 'OFF') {
+      r.WithCover = false; r.OrigWithCover = false;
+    }
+    if (covTh > 0 && r.WithCover) { r.CoverTH = covTh; r.OrigCoverTH = covTh; }
+    matchRowAgainstDb(r, STATE.dbIndex, defs.CovMode, defs.CovTH);
+    upd++;
+  }
+  closeModal('mdlBulk');
+  syncPoDataChanged(false);
+  showToast(`Updated ${upd} item(s) ✓`, { onUndo: performUndo });
+}
+
+// ---------------- Export Functions ----------------
+function buildExportRowsAoa() {
+  const headers = ['#', 'PO SN', 'Status', 'Client Description', 'Qty', 'CAD Type', 'Line', 'W1', 'W2', 'H', 'TH', 'R', 'Angle', '+Cover', 'Finish', 'PO SAP', 'SAP Code', 'SAP Scope', 'Cover SAP', 'Audit Flags', 'DB Match / Notes', 'Unit Price (EGP)', 'Line Total (EGP)'];
+  const aoa = [headers];
+  for (const r of STATE.poRows) {
+    aoa.push([
+      r.LineNo, r.PoSn || '', r.Status || '', r.ClientDesc || '', r.QtyText || '',
+      r.CadType || '', r.LineType || '', r.W1 || '', r.W2 || '', r.H || '', r.TH || '',
+      r.R || '', r.Angle || '', r.WithCover ? `Yes (${fmtNum(r.CoverTH)})` : 'No',
+      formatFinishDisplay(r.Finish), r.PoSap || '', r.SapMain || '', r.SapScope || '',
+      r.SapCover || '', r.AuditFlags || '', r.MatchNote || '',
+      r.UnitPrice > 0 ? r.UnitPrice : '', r.UnitPrice > 0 ? Number(computeRowPricing(r).lineTotal.toFixed(2)) : ''
+    ]);
+  }
+  return aoa;
+}
+
+async function exportPoXlsx() {
+  if (STATE.poRows.length === 0) return;
+  setLoading(true, 'Preparing Excel report...');
+  try {
+    const XLSX = await ensureXlsx();
+    const aoa = buildExportRowsAoa();
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [
+      { wch: 5 }, { wch: 7 }, { wch: 16 }, { wch: 44 }, { wch: 10 }, { wch: 10 }, { wch: 8 },
+      { wch: 7 }, { wch: 7 }, { wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 11 },
+      { wch: 15 }, { wch: 11 }, { wch: 11 }, { wch: 14 }, { wch: 11 }, { wch: 24 }, { wch: 36 }, { wch: 14 }, { wch: 14 }
+    ];
+    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: aoa[0].length - 1 } }) };
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'PO Match Report');
+    const fname = `PO_Report_${(STATE.poSourceName || 'Mobile').replace(/[^\w\-]/g, '_')}.xlsx`;
+    XLSX.writeFile(wb, fname);
+    showToast('Excel report exported ✓');
+  } catch (err) {
+    await appAlert('Failed to export Excel:\n' + err.message, 'Export Error');
+  } finally {
+    setLoading(false);
+  }
+}
+
+function exportPoCsv() {
+  if (STATE.poRows.length === 0) return;
+  const aoa = buildExportRowsAoa();
+  const csv = '\uFEFF' + aoa.map(row => row.map(escapeCsvCell).join(',')).join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `PO_Report_${(STATE.poSourceName || 'Mobile').replace(/[^\w\-]/g, '_')}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  showToast('CSV exported ✓');
+}
+
+function exportPoJson() {
+  if (STATE.poRows.length === 0) return;
+  const cleanRows = stripForDesktopJson(STATE.poRows);
+  const blob = new Blob([JSON.stringify(cleanRows, null, 2)], { type: 'application/json;charset=utf-8' });
+  const a = document.createElement('a');
+  const d = new Date();
+  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+  a.href = URL.createObjectURL(blob);
+  a.download = `CAD_Order_${(STATE.poSourceName || stamp).replace(/[^\w\-]/g, '_')}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  showToast('JSON saved for Desktop Load Order ✓');
+}
+
+async function copyAllMatchedSapCodes() {
+  const codes = [...new Set(
+    STATE.poRows
+      .filter(r => r.Status === 'EXACT MATCH' || r.Status === 'BODY+COV MATCH')
+      .flatMap(r => [r.SapMain, r.SapCover])
+      .filter(Boolean)
+  )];
+  if (codes.length === 0) {
+    showToast('No matched SAP codes to copy');
+    return;
+  }
+  await copyText(codes.join('\n'), `Copied ${codes.length} SAP code(s) ✓`);
+}
+
+async function shareWhatsAppSummary() {
+  if (STATE.poRows.length === 0) return;
+  const txt = buildWhatsAppSummary(STATE.poRows, STATE.poSourceName);
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'kama Mobile APP - SAP Summary', text: txt });
+      return;
+    } catch {}
+  }
+  await copyText(txt, 'WhatsApp summary copied — paste in chat ✓');
+}
+
+// ---------------- Order History Modal ----------------
+async function openHistoryModal() {
+  const list = await getOrderHistory();
+  const box = $('histList');
+  if (list.length === 0) {
+    box.innerHTML = `<div class="empty-state" style="padding:18px;">No saved orders in history yet.<br>Orders are auto-saved when loading a new order or via the Save button above.</div>`;
+  } else {
+    box.innerHTML = list.map(it => {
+      const dt = it.savedAt ? new Date(it.savedAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '';
+      return `<div class="hist-item">
+        <div class="hist-top">
+          <span class="hist-name">${escHtml(it.name)}</span>
+          <span class="muted">${escHtml(dt)}</span>
+        </div>
+        <div class="po-specs" style="margin:0;">
+          <span class="spec-tag">${it.total} items</span>
+          <span class="spec-tag sap">Matched: ${it.matched}</span>
+          <span class="spec-tag type">Missing: ${it.missing}</span>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-xs btn-sky" data-action="hist-load" data-id="${escHtml(it.id)}">📂 Open</button>
+          <button type="button" class="btn btn-xs btn-red" data-action="hist-del" data-id="${escHtml(it.id)}">🗑️ Delete</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  openModal('mdlHistory');
+}
+
+async function autoArchiveCurrentOrder() {
+  if (STATE.poRows.length > 0) {
+    try { await saveOrderToHistory(STATE.poSourceName, STATE.poRows); } catch {}
+  }
+}
+
+// ---------------- File Upload Handlers ----------------
+async function handleDbUpload(e) {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  setLoading(true, 'Reading SAP Database...', f.name);
+  await new Promise(r => requestAnimationFrame(() => setTimeout(r, 15)));
+  try {
+    const XLSX = await ensureXlsx();
+    const buf = await f.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array' });
+    const { items, stats } = parseDatabaseWorkbookWithStats(wb, XLSX.utils);
+    if (items.length === 0) {
+      throw new Error('No valid SAP items found in this file.');
+    }
+    STATE.dbItems = items;
+    STATE.dbFileName = f.name;
+    STATE.dbStats = stats;
+    rebuildDbIndexAndEnsureHay();
+    await idbSet('db_items', items);
+    await idbSet('db_name', f.name);
+    await idbSet('db_stats', stats);
+    updateTopDbBadge();
+    resetDbFilters();
+    if (STATE.poRows.length > 0) rematchAll(false);
+    const note = stats.duplicates > 0 ? ` (${stats.duplicates} duplicates skipped)` : '';
+    showToast(`Saved ${items.length} SAP items offline${note} ✓`);
+  } catch (err) {
+    await appAlert('Error reading database:\n' + err.message, 'Load Failed');
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function handlePoExcelUpload(e) {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  setLoading(true, 'Reading spreadsheet...', f.name);
+  await new Promise(r => requestAnimationFrame(() => setTimeout(r, 15)));
+  try {
+    const XLSX = await ensureXlsx();
+    let wb;
+    if (/\.csv$/i.test(f.name)) {
+      const txt = await f.text();
+      wb = XLSX.read(txt.replace(/^\uFEFF/, ''), { type: 'string' });
+    } else {
+      const buf = await f.arrayBuffer();
+      wb = XLSX.read(buf, { type: 'array' });
+    }
+    const nonEmptySheets = wb.SheetNames.map(name => {
+      const ws = wb.Sheets[name];
+      const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+      let score = 0;
+      for (let i = 0; i < Math.min(25, aoa.length); i++) {
+        const hdr = tryDetectOrderHeader(aoa[i]);
+        if (hdr && hdr.Hits > score) score = hdr.Hits;
+      }
+      return { name, ws, aoa, rows: aoa.filter(r => r.some(c => String(c ?? '').trim())).length, score };
+    }).filter(s => s.rows > 0);
+
+    if (nonEmptySheets.length === 0) throw new Error('The file contains no data.');
+    let chosen = nonEmptySheets[0];
+    if (nonEmptySheets.length > 1) {
+      let bestIdx = 0;
+      nonEmptySheets.forEach((s, i) => { if (s.score > nonEmptySheets[bestIdx].score) bestIdx = i; });
+      setLoading(false);
+      const pickedName = await showSheetPicker(nonEmptySheets, bestIdx);
+      if (!pickedName) return;
+      chosen = nonEmptySheets.find(s => s.name === pickedName) || chosen;
+      setLoading(true, 'Parsing & matching items...', chosen.name);
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r, 15)));
+    }
+
+    const aoaMerged = expandSheetMerges(chosen.ws, chosen.aoa);
+    const parsed = parseTableRows(aoaMerged, getDefs(), STATE.dbIndex);
+    if (parsed.length === 0) throw new Error('No order items found');
+    await autoArchiveCurrentOrder();
+    pushUndoSnapshot('Load Excel File');
+    STATE.poSourceName = f.name.replace(/\.[^.]+$/, '') + (nonEmptySheets.length > 1 ? ` [${chosen.name}]` : '');
+    STATE.poFilter = 'ALL';
+    STATE.poRows = parsed;
+    syncPoDataChanged(true);
+    showToast(`Parsed ${STATE.poRows.length} item(s) ✓`);
+  } catch (err) {
+    showToast('Could not parse file — use Paste / Text or Add Item');
+  } finally {
+    setLoading(false);
+  }
+}
+
+function tagLowConfidenceOcrRows(rows, lowConfLines, avgConfidence) {
+  if (!Array.isArray(rows) || rows.length === 0) return 0;
+  let flagged = 0;
+  const lowSet = (lowConfLines || []).map(x => String(x.text || '').toLowerCase().trim()).filter(t => t.length >= 4);
+  for (const r of rows) {
+    const descL = String(r.ClientDesc || '').toLowerCase();
+    const isLineLow = lowSet.some(lt => descL.includes(lt) || lt.includes(descL.slice(0, 12)));
+    const isDocLow = typeof avgConfidence === 'number' && avgConfidence < 72;
+    if (isLineLow || isDocLow) {
+      const existing = r.AuditFlags ? String(r.AuditFlags).split('|').map(x => x.trim()).filter(Boolean) : [];
+      if (!existing.some(f => f.includes('OCR'))) {
+        const pct = typeof avgConfidence === 'number' ? ` (${avgConfidence}%)` : '';
+        existing.push(`CHECK: OCR${pct}`);
+        r.AuditFlags = existing.join(' | ');
+        r.BaseAuditFlags = r.AuditFlags;
+        flagged++;
+      }
+    }
+  }
+  return flagged;
+}
+
+async function handlePoPdfUpload(e) {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+
+  const baseName = f.name.replace(/\.[^.]+$/, '');
+  const isImage = /^image\//i.test(f.type || '') || /\.(png|jpe?g|webp|bmp|gif)$/i.test(f.name || '');
+
+  if (isImage) {
+    setLoading(true, 'Enhancing & reading image (OCR)...', f.name);
+    try {
+      const ocrRes = await extractTextFromImageFile(f, status => {
+        $('loadingSub').textContent = `${f.name} — ${status}`;
+      });
+      const ocrText = ocrRes && ocrRes.text ? ocrRes.text : '';
+      const avgConf = ocrRes ? ocrRes.avgConfidence : null;
+      const lowLines = ocrRes ? ocrRes.lowConfLines : [];
+      setLoading(false);
+
+      const defs = getDefs();
+      const rows = ocrText ? parsePastedOrderText(ocrText, defs, STATE.dbIndex) : [];
+      if (rows.length > 0) {
+        const flagged = tagLowConfidenceOcrRows(rows, lowLines, avgConf);
+        await autoArchiveCurrentOrder();
+        pushUndoSnapshot('OCR Image Import');
+        STATE.poRows = rows;
+        STATE.poSourceName = baseName;
+        STATE.poFilter = 'ALL';
+        syncPoDataChanged(true);
+        saveOrderToHistory(STATE.poSourceName, rows).catch(onStorageError);
+        const confNote = typeof avgConf === 'number' ? ` • OCR ${avgConf}%` : '';
+        const flagNote = flagged > 0 ? ` (${flagged} check)` : '';
+        showToast(`Extracted ${rows.length} item(s)${confNote}${flagNote} ✓`);
+        return;
+      }
+      $('pasteName').value = baseName;
+      $('pasteBox').value = ocrText || '';
+      openModal('mdlPaste');
+      showToast(ocrText ? 'Review OCR text & tap Parse' : 'No readable text in image — type/paste items');
+    } catch {
+      setLoading(false);
+      $('pasteName').value = baseName;
+      $('pasteBox').value = '';
+      openModal('mdlPaste');
+      showToast('OCR unavailable offline yet — connect once to cache OCR');
+    } finally {
+      setLoading(false);
+    }
+    return;
+  }
+
+  setLoading(true, 'Extracting PDF...', f.name);
+  try {
+    const buf = await f.arrayBuffer();
+    const res = await extractPdfToTableRows(buf, (a, b, isOcrStatus) => {
+      if (isOcrStatus) {
+        $('loadingText').textContent = 'Running Enhanced OCR on PDF...';
+        $('loadingSub').textContent = `${f.name} — ${a}`;
+      } else {
+        $('loadingSub').textContent = `${f.name} — Page ${a} of ${b}`;
+      }
+    });
+
+    const aoa = Array.isArray(res) ? res : (res.rows || []);
+    const ocrText = (!Array.isArray(res) && res.ocrText) ? res.ocrText : '';
+    const usedOcr = Boolean(!Array.isArray(res) && res.usedOcr);
+    const avgConf = (!Array.isArray(res) && typeof res.avgConfidence === 'number') ? res.avgConfidence : null;
+    const lowLines = (!Array.isArray(res) && Array.isArray(res.lowConfLines)) ? res.lowConfLines : [];
+
+    const defs = getDefs();
+    let rows = aoa.length > 0 ? parseTableRows(aoa, defs, STATE.dbIndex) : [];
+    if (rows.length === 0 && ocrText) {
+      rows = parsePastedOrderText(ocrText, defs, STATE.dbIndex);
+    }
+    setLoading(false);
+
+    if (rows.length > 0) {
+      const flagged = usedOcr ? tagLowConfidenceOcrRows(rows, lowLines, avgConf) : 0;
+      await autoArchiveCurrentOrder();
+        pushUndoSnapshot(usedOcr ? 'OCR PDF Import' : 'Load PDF File');
+      STATE.poRows = rows;
+      STATE.poSourceName = baseName;
+      STATE.poFilter = 'ALL';
+      syncPoDataChanged(true);
+      saveOrderToHistory(STATE.poSourceName, rows).catch(onStorageError);
+      const confNote = usedOcr && typeof avgConf === 'number' ? ` • OCR ${avgConf}%` : '';
+      const flagNote = flagged > 0 ? ` (${flagged} check)` : '';
+      showToast(`Extracted ${rows.length} item(s) from PDF${confNote}${flagNote} ✓`);
+      if (res.missedPages && res.missedPages.length) await appAlert(`Pages not read: ${res.missedPages.join(', ')} (scanned or damaged). Check these pages and add their items.`, 'Check the PDF');
+      return;
+    }
+
+    $('pasteName').value = baseName;
+    $('pasteBox').value = ocrText || '';
+    openModal('mdlPaste');
+    showToast(ocrText ? 'Review extracted text & tap Parse' : 'Opened Paste / Text');
+  } catch {
+    setLoading(false);
+    $('pasteName').value = baseName;
+    $('pasteBox').value = '';
+    openModal('mdlPaste');
+    showToast('Opened Paste / Text fallback');
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function handlePoJsonUpload(e) {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const txt = await f.text();
+    const raw = JSON.parse(txt);
+    const { rows, skipped } = validateAndNormalizePoJson(raw);
+    await autoArchiveCurrentOrder();
+    pushUndoSnapshot('Load JSON File');
+    STATE.poSourceName = f.name.replace(/\.json$/i, '');
+    STATE.poRows = rows;
+    STATE.poFilter = 'ALL';
+    syncPoDataChanged(true);
+    const note = skipped > 0 ? ` (${skipped} invalid entries skipped)` : '';
+    showToast(`Loaded ${rows.length} item(s) from JSON${note} ✓`);
+  } catch (err) {
+    showToast('Could not read JSON file');
+  }
+}
+
+async function runPasteOrder() {
+  const txt = $('pasteBox').value;
+  if (!txt.trim()) return;
+  const parsed = parsePastedOrderText(txt, getDefs(), STATE.dbIndex);
+  if (parsed.length === 0) { showToast('No items found — check the text'); return; }
+  await autoArchiveCurrentOrder();
+  pushUndoSnapshot('Paste Order');
+  STATE.poSourceName = $('pasteName').value.trim() || ('Pasted_' + new Date().toISOString().slice(0, 10));
+  STATE.poFilter = 'ALL';
+  STATE.poRows = parsed;
+  closeModal('mdlPaste');
+  syncPoDataChanged(true);
+  showToast(`Parsed ${STATE.poRows.length} item(s) ✓`);
+}
+
+// ---------------- Tab 2: Advanced Full-Specs DB Search ----------------
+function isPresetActive(presetKey) {
+  const spec = DB_PRESETS[presetKey];
+  if (!spec) return false;
+  if ($('dbQ').value.trim()) return false;
+  for (const k of DB_FACET_KEYS) {
+    const expected = spec[k] || '';
+    if ((STATE.dbFilters[k] || '') !== expected) return false;
+  }
+  return true;
+}
+
+function syncDbFacetControls(facetState) {
+  let activeCount = 0;
+  for (const key of DB_FACET_KEYS) {
+    const meta = DB_FACET_DOM[key];
+    const sel = $(meta.sel);
+    const wrap = $(meta.wrap);
+    if (!sel || !wrap) continue;
+
+    const vals = facetState.options[key] || [];
+    const curVal = facetState.filters[key] || '';
+    const isLocked = Boolean(facetState.locked[key]) && !curVal;
+    if (curVal) activeCount++;
+
+    if (isLocked) {
+      sel.innerHTML = '<option value=""></option>';
+      sel.value = '';
+      sel.disabled = true;
+      wrap.classList.add('field-locked');
+      wrap.classList.remove('field-active');
+    } else {
+      let optsHtml = '<option value=""></option>';
+      for (const v of vals) {
+        optsHtml += `<option value="${escHtml(v)}">${escHtml(v + meta.unit)}</option>`;
+      }
+      if (curVal && !vals.includes(curVal)) {
+        optsHtml += `<option value="${escHtml(curVal)}">${escHtml(curVal + meta.unit)}</option>`;
+      }
+      sel.innerHTML = optsHtml;
+      sel.value = curVal;
+      sel.disabled = false;
+      wrap.classList.remove('field-locked');
+      wrap.classList.toggle('field-active', Boolean(curVal));
+    }
+  }
+
+  // Update collapsible filter summary badge
+  const qRaw = ($('dbQ').value || '').trim();
+  const totalActive = activeCount + (qRaw ? 1 : 0);
+  const badge = $('lblDbFiltersBadge');
+  if (badge) {
+    badge.textContent = totalActive > 0 ? `${totalActive} active` : '14 criteria';
+  }
+
+  // Render removable active filter chips (visible even when filter panel is collapsed)
+  const chipsEl = $('dbActiveChips');
+  if (chipsEl) {
+    const chips = [];
+    if (qRaw) {
+      chips.push(`<button type="button" class="active-chip" data-clear-facet="__Q__">Search: "${escHtml(qRaw)}" <span class="active-chip-x">✕</span></button>`);
+    }
+    for (const key of DB_FACET_KEYS) {
+      const val = facetState.filters[key];
+      if (!val) continue;
+      const meta = DB_FACET_DOM[key];
+      chips.push(`<button type="button" class="active-chip" data-clear-facet="${escHtml(key)}">${escHtml(meta.label)}: ${escHtml(val + meta.unit)} <span class="active-chip-x">✕</span></button>`);
+    }
+    chipsEl.hidden = chips.length === 0;
+    chipsEl.innerHTML = chips.join('');
+  }
+
+  // Sync active state on preset chips
+  document.querySelectorAll('[data-db-preset]').forEach(chip => {
+    chip.classList.toggle('active', isPresetActive(chip.dataset.dbPreset));
+  });
+
+  // Disable W1/W2 swap toggle whenever W2 criterion is locked (not applicable)
+  const w2Locked = Boolean(facetState.locked.W2) && !facetState.filters.W2;
+  const swapChk = $('dbSwapW');
+  const swapChip = $('dbSwapWChip');
+  if (swapChk) {
+    if (w2Locked && swapChk.checked) swapChk.checked = false;
+    swapChk.disabled = w2Locked;
+  }
+  if (swapChip) swapChip.classList.toggle('chip-disabled', w2Locked);
+}
+
+function resetDbFilters() {
+  $('dbQ').value = '';
+  for (const k of DB_FACET_KEYS) STATE.dbFilters[k] = '';
+  $('dbSwapW').checked = false;
+  STATE.dbLimit = 60;
+  renderDbSearch();
+}
+
+function onDbFacetChange(changedKey) {
+  const meta = DB_FACET_DOM[changedKey];
+  if (meta) {
+    STATE.dbFilters[changedKey] = $(meta.sel).value || '';
+  }
+  STATE.dbLimit = 60;
+  renderDbSearch(changedKey);
+}
+
+function addDbItemToOrder(sapCode) {
+  const d = STATE.dbItems.find(x => x.SapCode === sapCode);
+  if (!d) return;
+  const lineType = d.IsCover ? 'Cover' : (d.Kind === 'LADDER' ? 'Ladder' : (d.Kind === 'CCHAN' ? 'C-Chan' : (d.IsTrunk ? 'Trunk' : 'Tray')));
+  pushUndoSnapshot('Add from Database');
+  const r = {
+    LineNo: STATE.poRows.length + 1, Selected: false, Status: 'EXACT MATCH',
+    ClientDesc: d.Description, QtyText: '1 Pcs', CadType: d.Kind, LineType: lineType,
+    W1: d.W1, W2: isW2KindFn(d.Kind) ? (d.W2 > 0 ? d.W2 : d.W1) : 0, W3: (d.Kind === 'HT' || d.Kind === 'HT_COV') ? d.W1 : 0,
+    H: d.IsCover ? 0 : d.H, TH: d.TH, R: d.R, Angle: d.Angle || 90, L: d.L,
+    WithCover: d.WithCover, CoverTH: d.CoverTH, Finish: d.Finish,
+    SapMain: d.SapCode, SapCover: '', SapScope: formatDbScope(d), MatchNote: d.Description,
+    GenOutput: '', GenAction: 'NONE', OrigWithCover: d.WithCover, OrigCoverTH: d.CoverTH,
+    OrigTH: d.TH, MissingW2: false, PoSn: getNextPoSn(STATE.poRows), PoSap: d.SapCode,
+    BaseAuditFlags: '', AuditFlags: '', HasHardBlock: false,
+    _hasExpFin: true, _hasExpR: d.R > 0, _hasExpL: d.L > 0
+  };
+  STATE.poRows.push(r);
+  if (!STATE.poSourceName) STATE.poSourceName = 'Quick_Order_' + new Date().toISOString().slice(0, 10);
+  syncPoDataChanged(false);
+  showToast(`Added ${d.SapCode} to order ✓`, { onUndo: performUndo });
+}
+
+function renderDbSearch(changedKey = null) {
+  const out = $('dbResults');
+  const banner = $('dbMatchBanner');
+
+  if (STATE.dbItems.length === 0) {
+    const emptyState = computeDbFacetState([], STATE.dbFilters, '', false, null);
+    syncDbFacetControls(emptyState);
+    if (banner) banner.hidden = true;
+    out.innerHTML = `<div class="card empty-state"><div class="big">🗄️</div>Upload <b>Data Base.xlsx</b> or <b>Data Base 2.xlsx</b> above to enable guided 14-criteria offline search with automatic field locking.</div>`;
+    return;
+  }
+
+  const qRaw = ($('dbQ').value || '').trim();
+  $('btnClearDbSearch').hidden = !qRaw;
+  const swapW = $('dbSwapW').checked;
+
+  const state = computeDbFacetState(STATE.dbItems, STATE.dbFilters, qRaw, swapW, changedKey);
+  STATE.dbFilters = state.filters;
+  syncDbFacetControls(state);
+
+  const hits = state.hits;
+  const activeCount = DB_FACET_KEYS.reduce((n, k) => n + (state.filters[k] ? 1 : 0), 0) + (qRaw ? 1 : 0);
+
+  // Live Excel-parity Match Banner (mirrors Search!A21 red / green / amber logic)
+  if (banner) {
+    banner.hidden = false;
+    if (hits.length === 0) {
+      banner.className = 'db-match-banner is-zero';
+      banner.innerHTML = `
+        <div class="db-match-top">
+          <span class="db-match-title">❌ Not Found — 0 Matching Items</span>
+          <span class="muted">${activeCount} active filter(s)</span>
+        </div>
+      `;
+    } else if (hits.length === 1) {
+      const m = hits[0];
+      banner.className = 'db-match-banner is-one';
+      banner.innerHTML = `
+        <div class="db-match-top">
+          <span class="db-match-title">✅ Exact Match Found (1 Item)</span>
+          <div class="btn-row">
+            <button type="button" class="btn btn-xs btn-sky" data-action="copy" data-copy="${escHtml(m.SapCode)}">📋 Copy Code</button>
+            <button type="button" class="btn btn-xs btn-teal" data-action="add-db-po" data-sap="${escHtml(m.SapCode)}">➕ Add to Order</button>
+            <button type="button" class="btn btn-xs" data-action="open-db-calc" data-sap="${escHtml(m.SapCode)}">📐 Calc</button>
+          </div>
+        </div>
+        <div class="db-match-exact-code">Code: ${escHtml(m.SapCode)} &nbsp;|&nbsp; ${escHtml(m.Description)}</div>
+      `;
+    } else {
+      banner.className = 'db-match-banner is-many';
+      banner.innerHTML = `
+        <div class="db-match-top">
+          <span class="db-match-title">🔎 ${hits.length} Matching Items — Narrow your selection above or browse below</span>
+          <span class="muted">${activeCount > 0 ? activeCount + ' active filter(s)' : 'All items'}</span>
+        </div>
+      `;
+    }
+  }
+
+  if (hits.length === 0) {
+    out.innerHTML = `<div class="card empty-state">No items match the current combination.<br><span class="muted">Try clearing one of the highlighted filters or tapping Reset All.</span></div>`;
+    return;
+  }
+
+  const shown = hits.slice(0, STATE.dbLimit);
+  let html = `<div class="muted" style="margin-bottom:8px; font-weight:700;">Showing ${shown.length} of ${hits.length} matching result(s)</div>`;
+  html += shown.map(d => {
+    const f = d._f || enrichDbItem(d)._f;
+    const scopeTxt = formatDbScope(d);
+    return `<div class="db-item">
+      <div class="db-top">
+        <span class="db-code">${escHtml(d.SapCode)}</span>
+        <div class="po-specs" style="margin:0;">
+          <span class="spec-tag type">${escHtml(f.Family)}${f.Type ? ' • ' + f.Type : ''}</span>
+          ${f.FittingType ? `<span class="spec-tag type">${escHtml(f.FittingType)}</span>` : ''}
+          ${f.Finish ? `<span class="spec-tag fin">${escHtml(f.Finish)}</span>` : ''}
+          <span class="spec-tag cov">${escHtml(scopeTxt)}</span>
+        </div>
+      </div>
+      <div class="db-desc">${escHtml(d.Description)}</div>
+      <div class="po-specs" style="margin-bottom:0;">
+        ${f.W1 ? `<span class="spec-tag">W1=${escHtml(f.W1)}</span>` : ''}
+        ${f.W2 ? `<span class="spec-tag">W2=${escHtml(f.W2)}</span>` : ''}
+        ${f.H ? `<span class="spec-tag">H=${escHtml(f.H)}</span>` : ''}
+        ${f.TH ? `<span class="spec-tag">T=${escHtml(f.TH)}</span>` : ''}
+        ${f.L ? `<span class="spec-tag">L=${escHtml(f.L)}</span>` : ''}
+        ${f.R ? `<span class="spec-tag">R=${escHtml(f.R)}</span>` : ''}
+        ${f.RungSpacing ? `<span class="spec-tag">Rung=${escHtml(f.RungSpacing)}</span>` : ''}
+        ${f.RungSize ? `<span class="spec-tag">Size=${escHtml(f.RungSize)}</span>` : ''}
+        ${f.CoverTH ? `<span class="spec-tag cov">+C${escHtml(f.CoverTH)}</span>` : ''}
+      </div>
+      <div class="db-actions">
+        <button type="button" class="btn btn-xs btn-sky" data-action="copy" data-copy="${escHtml(d.SapCode)}">📋 Copy Code</button>
+        <button type="button" class="btn btn-xs" data-action="copy" data-copy="${escHtml(d.SapCode + ' - ' + d.Description)}">📝 Copy Code &amp; Desc</button>
+        <button type="button" class="btn btn-xs btn-teal" data-action="add-db-po" data-sap="${escHtml(d.SapCode)}">➕ Add to Order</button>
+        <button type="button" class="btn btn-xs" data-action="open-db-calc" data-sap="${escHtml(d.SapCode)}">📐 Calc</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  if (hits.length > shown.length) {
+    html += `<button type="button" class="btn btn-full" data-action="db-load-more">Show More (${hits.length - shown.length} remaining)</button>`;
+  }
+  out.innerHTML = html;
+}
+
+// ---------------- Tab 3: CAD Calculator ----------------
+function updateCalc() {
+  const typ = $('cType').value;
+  const line = $('cLine').value;
+  const isCov = typ.endsWith('_COV');
+  const baseTyp = isCov ? typ.replace('_COV', '') : typ;
+  const withCov = !isCov && typ !== 'CCHAN' && $('cWithCov').checked;
+  const fin = $('cFin').value;
+
+  const needsBodyHForCov = typ === 'VOE_COV' || typ === 'VIE_COV';
+  $('cW2Wrap').hidden = !isW2KindFn(typ);
+  $('cW3Wrap').hidden = baseTyp !== 'HT';
+  $('cHWrap').hidden = isCov && !needsBodyHForCov;
+  if ($('cHLabel')) {
+    $('cHLabel').textContent = needsBodyHForCov ? 'Body Height H (Arc Radius)' : 'Height H (mm)';
+  }
+  $('cLWrap').hidden = !['ST', 'SD', 'SC_COV', 'CCHAN'].includes(typ);
+  $('cRAngWrap').hidden = !['HE', 'VOE', 'VIE', 'HT', 'HC'].includes(baseTyp);
+  $('cCustomRalWrap').hidden = fin !== 'CUSTOM_RAL';
+  $('cWithCovRow').hidden = isCov || typ === 'CCHAN';
+  $('cCovTh').hidden = !withCov;
+
+  const res = calculateCadItem({
+    typ, line,
+    w1: $('cW1').value,
+    w2: $('cW2').value,
+    w3: $('cW3').value,
+    h: $('cH').value,
+    th: $('cTH').value,
+    L: $('cL').value,
+    R: $('cR').value,
+    ang: $('cAng').value,
+    qty: $('cQty').value,
+    fin,
+    customRal: $('cCustomRal').value,
+    withCov,
+    covTh: $('cCovTh').value
+  });
+
+  const warnEl = $('calcWarn');
+  if (res.warnings.length) {
+    warnEl.hidden = false;
+    warnEl.textContent = '⚠️ ' + res.warnings.join(' • ');
+  } else {
+    warnEl.hidden = true;
+  }
+
+  $('resFlat').textContent = res.flatW > 0 ? `${fmtNum(res.flatW)} mm` : '—';
+  $('resWt').textContent = `${res.wtKg.toFixed(2)} kg`;
+  $('resTotWt').textContent = `${res.totalWtKg.toFixed(2)} kg`;
+  $('resArea').textContent = `${res.totalAreaM2.toFixed(2)} m²`;
+  $('calcGeomNote').textContent = res.geomNote;
+  $('resSapName').textContent = res.sapName;
+
+  const meter = $('resCharMeter');
+  const mTxt = $('resCharTxt');
+  if (!res.isOver40) {
+    meter.className = 'char-meter ok';
+    mTxt.textContent = `${res.sapLen} / 40 chars — Within SAP limit ✓`;
+  } else {
+    meter.className = 'char-meter over';
+    mTxt.textContent = `${res.sapLen} / 40 chars — Exceeds SAP limit by ${res.sapLen - 40} char(s)!`;
+  }
+}
+
+function loadSpecsIntoCalc({ typ, line, w1, w2, w3, h, th, L, R, ang, qty, fin, withCov, covTh }) {
+  const cTypeSel = $('cType');
+  const safeTyp = [...cTypeSel.options].some(o => o.value === typ) ? typ : 'ST';
+  cTypeSel.value = safeTyp;
+
+  const isAlu = String(fin || '').toUpperCase() === 'ALU' || line === 'ALU';
+  $('cLine').value = isAlu ? 'ALU' : (line === 'TRUNK' || safeTyp === 'SD' ? 'TRUNK' : 'TRAY');
+  if (w1 > 0) $('cW1').value = fmtNum(w1);
+  if (w2 > 0) $('cW2').value = fmtNum(w2);
+  if (w3 > 0) $('cW3').value = fmtNum(w3);
+  if (h > 0) $('cH').value = fmtNum(h);
+
+  const thSel = $('cTH');
+  const thStr = fmtNum(th || 1.5);
+  if ([...thSel.options].some(o => Number(o.value) === Number(thStr))) {
+    thSel.value = [...thSel.options].find(o => Number(o.value) === Number(thStr)).value;
+  }
+  if (L > 0) $('cL').value = fmtNum(L);
+  if (R > 0) $('cR').value = fmtNum(R);
+  if (ang > 0) $('cAng').value = fmtNum(ang);
+  $('cQty').value = Math.max(1, Math.round(Number(qty) || 1));
+
+  const finNorm = normalizeFinish(fin || '') || String(fin || 'HDG50').toUpperCase();
+  const finSel = $('cFin');
+  if ([...finSel.options].some(o => o.value === finNorm)) {
+    finSel.value = finNorm;
+  } else if (finNorm.startsWith('GL/')) {
+    finSel.value = 'CUSTOM_RAL';
+    $('cCustomRal').value = finNorm.slice(3).replace(/\D/g, '').slice(0, 4);
+  } else {
+    finSel.value = 'HDG50';
+  }
+
+  $('cWithCov').checked = Boolean(withCov) && !safeTyp.endsWith('_COV') && safeTyp !== 'CCHAN';
+  const cthStr = fmtNum(covTh || 1.25);
+  const covSel = $('cCovTh');
+  if ([...covSel.options].some(o => Number(o.value) === Number(cthStr))) {
+    covSel.value = [...covSel.options].find(o => Number(o.value) === Number(cthStr)).value;
+  }
+
+  switchTab('calc');
+  updateCalc();
+}
+
+function openDbItemInCalc(sapCode) {
+  const d = STATE.dbItems.find(x => x.SapCode === sapCode);
+  if (!d) return;
+  const k = String(d.Kind || '').toUpperCase();
+  if (![...$('cType').options].some(o => o.value === k)) {
+    showToast(`CAD Calculator does not support ${k} geometry`);
+    return;
+  }
+  loadSpecsIntoCalc({
+    typ: k,
+    line: d.IsTrunk || k === 'SD' ? 'TRUNK' : 'TRAY',
+    w1: d.W1,
+    w2: d.W2 || d.W1,
+    w3: d.W1,
+    h: d.IsCover ? 100 : (d.H || 100),
+    th: d.TH || 1.5,
+    L: d.L || 3000,
+    R: d.R || 200,
+    ang: d.Angle || 90,
+    qty: 1,
+    fin: d.Finish || 'HDG50',
+    withCov: d.WithCover,
+    covTh: d.CoverTH || 1.25
+  });
+  showToast(`Loaded ${d.SapCode} into CAD Calc ✓`);
+}
+
+function openPoRowInCalc(idx) {
+  const r = STATE.poRows[idx];
+  if (!r) return;
+  const est = estimateRowMetrics(r);
+  loadSpecsIntoCalc({
+    typ: r.CadType,
+    line: String(r.LineType || '').toLowerCase() === 'trunk' || r.CadType === 'SD' ? 'TRUNK' : (r.Finish === 'ALU' ? 'ALU' : 'TRAY'),
+    w1: r.W1,
+    w2: r.W2 || r.W1,
+    w3: r.W3 || r.W1,
+    h: r.H || 100,
+    th: r.TH || 1.5,
+    L: r.L || 3000,
+    R: r.R || 200,
+    ang: r.Angle || 90,
+    qty: est ? Math.max(1, Math.round(est.qtyPcs)) : 1,
+    fin: r.Finish || 'HDG50',
+    withCov: r.WithCover,
+    covTh: r.CoverTH || 1.25
+  });
+  showToast(`Loaded item #${r.LineNo} into CAD Calc ✓`);
+}
+
+function openPoRowInDb(idx) {
+  const r = STATE.poRows[idx];
+  if (!r) return;
+  for (const k of DB_FACET_KEYS) STATE.dbFilters[k] = '';
+  $('dbQ').value = '';
+  $('dbSwapW').checked = false;
+
+  const typ = String(r.CadType || '').toUpperCase();
+  const isCov = typ.endsWith('_COV');
+  const isStraight = ['ST', 'SD', 'SC_COV', 'CCHAN'].includes(typ) || (typ === 'LADDER' && Number(r.L) > 0);
+
+  STATE.dbFilters.Family = isStraight ? 'Straight' : 'Fitting';
+  if (isCov) STATE.dbFilters.Type = 'Cover';
+  else if (typ === 'CCHAN') STATE.dbFilters.Type = 'C-Channel';
+  else if (typ === 'LADDER') STATE.dbFilters.Type = 'Ladder';
+  else if (String(r.LineType || '').toLowerCase() === 'trunk' || typ === 'SD') STATE.dbFilters.Type = 'Trunk';
+  else STATE.dbFilters.Type = 'Tray';
+
+  if (!isStraight) {
+    const ft = kindAngleToFittingType(typ, r.Angle || 90);
+    if (ft) STATE.dbFilters.FittingType = ft;
+  }
+  if (r.W1 > 0) STATE.dbFilters.W1 = fmtNum(r.W1);
+  if (isW2KindFn(typ) && r.W2 > 0) STATE.dbFilters.W2 = fmtNum(r.W2);
+  if (!isCov && r.H > 0) STATE.dbFilters.H = fmtNum(r.H);
+  if (r.TH > 0) STATE.dbFilters.TH = fmtNum(r.TH);
+  if (LENGTH_KINDS.has(typ) && r.L > 0) STATE.dbFilters.L = fmtNum(r.L);
+  if (RADIUS_KINDS.has(typ) && r.R > 0) STATE.dbFilters.R = fmtNum(r.R);
+
+  STATE.dbLimit = 60;
+  switchTab('db');
+  showToast(`Searching Database for item #${r.LineNo} ✓`);
+}
+
+function addCalcItemToOrder() {
+  const typ = $('cType').value;
+  const line = $('cLine').value;
+  const isCov = typ.endsWith('_COV');
+  const withCov = !isCov && typ !== 'CCHAN' && $('cWithCov').checked;
+  const finRaw = $('cFin').value;
+  const fin = finRaw === 'CUSTOM_RAL'
+    ? 'GL/' + (($('cCustomRal').value || '').replace(/\D/g, '').slice(0, 4) || '7032')
+    : (finRaw === 'ALU' ? 'ALU' : (normalizeFinish(finRaw) || 'HDG50'));
+
+  const w1 = parseNum($('cW1').value);
+  if (w1 <= 0) { showToast('Enter W1 greater than 0'); return; }
+  const w2 = isW2KindFn(typ) ? (parseNum($('cW2').value) || w1) : 0;
+  const w3 = typ.replace('_COV', '') === 'HT' ? (parseNum($('cW3').value) || w1) : 0;
+  const h = isCov ? 0 : (parseNum($('cH').value) || 100);
+  const th = parseNum($('cTH').value) || 1.5;
+  const L = LENGTH_KINDS.has(typ) ? (parseNum($('cL').value) || 3000) : 0;
+  const R = RADIUS_KINDS.has(typ) ? (parseNum($('cR').value) || 200) : 0;
+  const ang = ANGLE_KINDS.has(typ) ? (parseNum($('cAng').value) || 90) : 90;
+  const covTh = withCov ? (parseNum($('cCovTh').value) || 1.25) : 0;
+  const qty = Math.max(1, Math.round(parseNum($('cQty').value) || 1));
+  const sapName = $('resSapName').textContent.trim();
+
+  const lineType = isCov ? 'Cover' : (typ === 'CCHAN' ? 'C-Chan' : (line === 'TRUNK' || typ === 'SD' ? 'Trunk' : 'Tray'));
+  const defs = getDefs();
+
+  pushUndoSnapshot('Add from Calculator');
+  const row = {
+    LineNo: STATE.poRows.length + 1,
+    Selected: false,
+    Status: '',
+    ClientDesc: sapName || `${typ} W${fmtNum(w1)}`,
+    QtyText: `${qty} Pcs`,
+    CadType: typ,
+    LineType: lineType,
+    W1: w1,
+    W2: w2,
+    W3: w3,
+    H: h,
+    TH: th,
+    R: R,
+    Angle: ang,
+    L: L,
+    WithCover: withCov,
+    CoverTH: covTh,
+    Finish: fin,
+    SapMain: '',
+    SapCover: '',
+    SapScope: '',
+    MatchNote: '',
+    GenOutput: '',
+    GenAction: 'NONE',
+    OrigWithCover: withCov,
+    OrigCoverTH: covTh,
+    OrigTH: th,
+    MissingW2: false,
+    PoSn: getNextPoSn(STATE.poRows),
+    PoSap: '',
+    BaseAuditFlags: '',
+    AuditFlags: '',
+    HasHardBlock: false,
+    _hasExpFin: true,
+    _hasExpR: R > 0,
+    _hasExpL: L > 0
+  };
+  matchRowAgainstDb(row, STATE.dbIndex, defs.CovMode, defs.CovTH);
+  STATE.poRows.push(row);
+  if (!STATE.poSourceName) STATE.poSourceName = 'Calc_Order_' + new Date().toISOString().slice(0, 10);
+  syncPoDataChanged(false);
+  showToast(`Added to Order (${row.Status}${row.SapMain ? ': ' + row.SapMain : ''}) ✓`, { onUndo: performUndo });
+}
+
+function searchCalcInDb() {
+  for (const k of DB_FACET_KEYS) STATE.dbFilters[k] = '';
+  $('dbQ').value = '';
+  $('dbSwapW').checked = false;
+
+  const typ = $('cType').value;
+  const line = $('cLine').value;
+  const fin = $('cFin').value;
+  const isCov = typ.endsWith('_COV');
+  const withCov = $('cWithCov').checked && !isCov && typ !== 'CCHAN';
+  const isStraight = ['ST', 'SD', 'SC_COV', 'CCHAN'].includes(typ);
+
+  STATE.dbFilters.Family = isStraight ? 'Straight' : 'Fitting';
+  if (isCov) STATE.dbFilters.Type = 'Cover';
+  else if (typ === 'CCHAN') STATE.dbFilters.Type = 'C-Channel';
+  else if (line === 'TRUNK' || typ === 'SD') STATE.dbFilters.Type = 'Trunk';
+  else if (line === 'TRAY') STATE.dbFilters.Type = 'Tray';
+
+  if (!isStraight) {
+    STATE.dbFilters.FittingType = kindAngleToFittingType(typ, parseNum($('cAng').value) || 90);
+  }
+  if (!isCov && typ !== 'CCHAN') {
+    STATE.dbFilters.WithCover = withCov ? 'Yes' : 'No';
+    if (withCov) {
+      const cth = parseNum($('cCovTh').value);
+      if (cth > 0) STATE.dbFilters.CoverTH = fmtNum(cth);
+    }
+  }
+
+  const w1 = parseNum($('cW1').value);
+  if (w1 > 0) STATE.dbFilters.W1 = fmtNum(w1);
+  if (isW2KindFn(typ)) {
+    const w2 = parseNum($('cW2').value);
+    if (w2 > 0) STATE.dbFilters.W2 = fmtNum(w2);
+  }
+  if (!isCov) {
+    const h = parseNum($('cH').value);
+    if (h > 0) STATE.dbFilters.H = fmtNum(h);
+  }
+  const th = parseNum($('cTH').value);
+  if (th > 0) STATE.dbFilters.TH = fmtNum(th);
+  if (LENGTH_KINDS.has(typ)) {
+    const L = parseNum($('cL').value);
+    if (L > 0) STATE.dbFilters.L = fmtNum(L);
+  }
+  if (RADIUS_KINDS.has(typ)) {
+    const R = parseNum($('cR').value);
+    if (R > 0) STATE.dbFilters.R = fmtNum(R);
+  }
+
+  const finNorm = fin === 'CUSTOM_RAL'
+    ? 'GL/' + ($('cCustomRal').value || '').replace(/\D/g, '')
+    : (normalizeFinish(fin) || fin);
+  if (finNorm) {
+    const matchedItem = STATE.dbItems.find(d => String(d.Finish || '').toUpperCase() === finNorm.toUpperCase());
+    if (matchedItem) {
+      STATE.dbFilters.Finish = (matchedItem._f || enrichDbItem(matchedItem)._f).Finish;
+    } else {
+      STATE.dbFilters.Finish = formatFinishDisplay(finNorm) || finNorm;
+    }
+  }
+
+  STATE.dbLimit = 60;
+  switchTab('db');
+  showToast('Specs transferred to Guided DB Search ✓');
+}
+
+// ---------------- Tab 4: Gist Admin ----------------
+function readGistUiCfg() {
+  return {
+    user: $('gUser').value.trim(),
+    id: $('gId').value.trim(),
+    token: $('gToken').value.trim(),
+    rememberToken: $('gRememberTok').checked
+  };
+}
+
+function syncGistPreview() {
+  $('gistRawOut').value = buildGistText(STATE.gistDevices, $('chkKillAll').checked);
+}
+
+function renderGistDevices() {
+  $('lblDevCnt').textContent = STATE.gistDevices.length;
+  const el = $('devList');
+  if (STATE.gistDevices.length === 0) {
+    el.innerHTML = `<div class="muted" style="text-align:center; padding:14px;">Tap "Fetch Gist" to load your device list, or add a new device.</div>`;
+  } else {
+    el.innerHTML = STATE.gistDevices.map((d, idx) => `
+      <div class="dev-card ${d.blocked ? 'blocked' : (d.role === 'USER' ? 'user' : '')}">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:5px;">
+          <span class="dev-id">${escHtml(d.id)}</span>
+          <span class="st-badge ${d.blocked ? 'b-check' : (d.role === 'USER' ? 'b-gencov' : 'b-match')}">${d.blocked ? 'BLOCKED' : escHtml(d.role)}</span>
+        </div>
+        <div style="font-size:12px; color:var(--text-secondary); margin-bottom:8px;">
+          👤 <b>${escHtml(d.name || 'Unnamed')}</b> &nbsp;|&nbsp; 🔑 <span class="mono">${escHtml(d.pass || '(Master Pass)')}</span>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-xs" data-action="dev-edit" data-idx="${idx}">✏️ Edit</button>
+          <button type="button" class="btn btn-xs btn-teal" data-action="dev-role" data-idx="${idx}">🔄 ${d.role === 'USER' ? 'Set ADMIN' : 'Set USER'}</button>
+          <button type="button" class="btn btn-xs ${d.blocked ? 'btn-green' : 'btn-amber'}" data-action="dev-block" data-idx="${idx}">${d.blocked ? '▶️ Enable' : '⏸️ Suspend'}</button>
+          <button type="button" class="btn btn-xs btn-sky" data-action="dev-creds" data-idx="${idx}">📤 Copy Creds</button>
+          <button type="button" class="btn btn-xs btn-red" data-action="dev-del" data-idx="${idx}" aria-label="Delete device">🗑️</button>
+        </div>
+      </div>`).join('');
+  }
+  syncGistPreview();
+}
+
+async function fetchGistLive(silent = false) {
+  const cfg = readGistUiCfg();
+  saveGistCfg(cfg);
+  if (!cfg.user || !cfg.id) {
+    if (!silent) showToast('Enter GitHub Username and Gist ID first');
+    return;
+  }
+  try {
+    if (!silent) showToast('Fetching kama_access.txt from GitHub...');
+    const url = `https://gist.githubusercontent.com/${encodeURIComponent(cfg.user)}/${encodeURIComponent(cfg.id)}/raw/kama_access.txt?_t=${Date.now()}`;
+    const resp = await fetch(url, { cache: 'no-store' });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const txt = await resp.text();
+    STATE.gistLastRaw = txt;
+    const { devices, killAll } = parseGistText(txt);
+    $('chkKillAll').checked = killAll;
+    STATE.gistDevices = devices;
+    renderGistDevices();
+    if (!silent) showToast(`Loaded ${devices.length} device(s) from Gist ✓`);
+  } catch {
+    if (!silent) showToast('Could not connect to Gist (check internet or ID)');
+  }
+}
+
+async function pushGistDirect() {
+  const cfg = readGistUiCfg();
+  saveGistCfg(cfg);
+  const killAllOn = $('chkKillAll').checked;
+  if (killAllOn) {
+    const ok = await appConfirm(
+      'You are about to enable KILL_ALL — this will immediately disable all desktop instances!\nAre you sure?',
+      { title: '⛔ Confirm Emergency Stop', confirmText: 'Yes, Kill All', cancelText: 'Cancel', danger: true }
+    );
+    if (!ok) return;
+  }
+
+  if (STATE.gistLastRaw === null) {
+    await appAlert('The current list was not loaded from GitHub yet. Tap Fetch Gist first, so existing devices are not erased.', 'Fetch first');
+    return;
+  }
+  const content = buildGistText(STATE.gistDevices, killAllOn);
+  if (!cfg.token) {
+    await copyGistTextAndOpen();
+    return;
+  }
+  setLoading(true, 'Updating GitHub Gist...');
+  try {
+    // Conflict detection: compare live Gist content with last fetched snapshot
+    const checkResp = await fetch(`https://api.github.com/gists/${encodeURIComponent(cfg.id)}`, {
+      headers: {
+        'Authorization': 'Bearer ' + cfg.token,
+        'Accept': 'application/vnd.github+json'
+      },
+      cache: 'no-store'
+    });
+    if (checkResp.ok) {
+      const liveData = await checkResp.json();
+      const liveContent = liveData?.files?.['kama_access.txt']?.content;
+      if (STATE.gistLastRaw !== null && typeof liveContent === 'string' && liveContent.trim() !== STATE.gistLastRaw.trim()) {
+        setLoading(false);
+        const overwrite = await appConfirm(
+          'Gist was modified from another device since your last fetch!\nOverwrite with your local changes? (Recommended: Cancel and tap Fetch Gist first)',
+          { title: '⚠️ Remote Conflict', confirmText: 'Overwrite', cancelText: 'Cancel', danger: true }
+        );
+        if (!overwrite) return;
+        setLoading(true, 'Saving changes...');
+      }
+    }
+
+    const resp = await fetch(`https://api.github.com/gists/${encodeURIComponent(cfg.id)}`, {
+      method: 'PATCH',
+      headers: {
+        'Authorization': 'Bearer ' + cfg.token,
+        'Accept': 'application/vnd.github+json',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ files: { 'kama_access.txt': { content } } })
+    });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    STATE.gistLastRaw = content;
+    showToast('GitHub Gist updated successfully ✓');
+  } catch (err) {
+    await appAlert('Direct push failed (' + err.message + ').\nEnsure your token has gist scope, or use Copy & Open Gist.', 'Update Failed');
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function copyGistTextAndOpen() {
+  const cfg = readGistUiCfg();
+  await copyText(buildGistText(STATE.gistDevices, $('chkKillAll').checked));
+  if (cfg.user && cfg.id) {
+    window.open(
+      `https://gist.github.com/${encodeURIComponent(cfg.user)}/${encodeURIComponent(cfg.id)}/edit`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  }
+}
+
+function openDevModal(idx) {
+  STATE.editingDevIdx = idx;
+  if (idx >= 0) {
+    const d = STATE.gistDevices[idx];
+    $('devMdlTitle').textContent = 'Edit Device';
+    $('dvId').value = d.id;
+    $('dvPass').value = d.pass;
+    $('dvName').value = d.name;
+    $('dvRole').value = d.role || 'ADMIN';
+    $('dvBlocked').checked = Boolean(d.blocked);
+  } else {
+    $('devMdlTitle').textContent = 'Add New Device';
+    $('dvId').value = '';
+    $('dvPass').value = '';
+    $('dvName').value = '';
+    $('dvRole').value = 'USER';
+    $('dvBlocked').checked = false;
+  }
+  openModal('mdlDev');
+}
+
+async function saveDevModal() {
+  const id = $('dvId').value.trim().toUpperCase();
+  if (!id) {
+    await appAlert('Enter a Device ID first.');
+    return;
+  }
+  const obj = {
+    id,
+    pass: $('dvPass').value.trim(),
+    name: $('dvName').value.trim(),
+    role: $('dvRole').value,
+    blocked: $('dvBlocked').checked
+  };
+  if (STATE.editingDevIdx >= 0) STATE.gistDevices[STATE.editingDevIdx] = obj;
+  else STATE.gistDevices.push(obj);
+  closeModal('mdlDev');
+  renderGistDevices();
+  showToast('Device list updated — tap Save & Push to apply to Gist');
+}
+
+// ---------------- Wire All Event Listeners (Zero Inline JS!) ----------------
+function bindEvents() {
+  // Header & Banners
+  $('btnTheme').addEventListener('click', toggleTheme);
+  $('btnTopDb').addEventListener('click', () => switchTab('db'));
+  $('brandLogoTrigger').addEventListener('click', () => {
+    _logoTapCount++;
+    clearTimeout(_logoTapTimer);
+    _logoTapTimer = setTimeout(() => { _logoTapCount = 0; }, 2200);
+    if (_logoTapCount >= 5) {
+      _logoTapCount = 0;
+      const next = !STATE.prefs.adminUnlocked;
+      setAdminUnlocked(next, true);
+      if (next) switchTab('admin');
+    }
+  });
+  $('btnLockAdmin').addEventListener('click', () => setAdminUnlocked(false, true));
+  $('btnPwaInstall').addEventListener('click', async () => {
+    if (!STATE.deferredPrompt) return;
+    STATE.deferredPrompt.prompt();
+    await STATE.deferredPrompt.userChoice;
+    STATE.deferredPrompt = null;
+    $('installBar').hidden = true;
+  });
+  $('btnInstallDismiss').addEventListener('click', () => { $('installBar').hidden = true; });
+  $('btnIosDismiss').addEventListener('click', () => {
+    $('iosInstallBar').hidden = true;
+    try { localStorage.setItem('kama_ios_hint_dismissed', '1'); } catch {}
+  });
+  $('btnSwReload').addEventListener('click', () => {
+    if (STATE.waitingWorker) {
+      STATE.waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    } else {
+      window.location.reload();
+    }
+  });
+  $('btnSwDismiss').addEventListener('click', () => { $('swUpdateBar').hidden = true; });
+  $('toastUndoBtn').addEventListener('click', triggerToastUndo);
+
+  // Bottom Navigation
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  // Modal close buttons & backdrop clicks
+  document.querySelectorAll('[data-close-modal]').forEach(btn => {
+    btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
+  });
+  ['mdlExport', 'mdlPaste', 'mdlEditRow', 'mdlBulk', 'mdlHistory', 'mdlDev'].forEach(id => {
+    $(id).addEventListener('click', e => {
+      if (e.target === e.currentTarget) closeModal(id);
+    });
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeTopModal(false);
+  });
+  window.addEventListener('popstate', () => {
+    closeTopModal(true);
+  });
+
+  // File Inputs
+  $('inpDbFile').addEventListener('change', handleDbUpload);
+  $('inpPoExcel').addEventListener('change', handlePoExcelUpload);
+  $('inpPoPdf').addEventListener('change', handlePoPdfUpload);
+  $('inpPoJson').addEventListener('change', handlePoJsonUpload);
+
+  // Tab 1 Buttons
+  $('btnOpenPaste').addEventListener('click', () => {
+    openModal('mdlPaste');
+    setTimeout(() => $('pasteBox').focus(), 100);
+  });
+  $('btnRunPaste').addEventListener('click', runPasteOrder);
+  $('btnAddManual').addEventListener('click', openAddManualRow);
+  $('btnOpenHistory').addEventListener('click', openHistoryModal);
+  $('btnOpenExport').addEventListener('click', () => {
+    if (STATE.poRows.length > 0) openModal('mdlExport');
+  });
+  $('btnExpXlsx').addEventListener('click', () => { closeModal('mdlExport'); exportPoXlsx(); });
+  $('btnExpCsv').addEventListener('click', () => { closeModal('mdlExport'); exportPoCsv(); });
+  $('btnExpJson').addEventListener('click', () => { closeModal('mdlExport'); exportPoJson(); });
+  $('btnShareWa').addEventListener('click', () => { closeModal('mdlExport'); shareWhatsAppSummary(); });
+  $('btnPrintPo').addEventListener('click', () => { closeModal('mdlExport'); setTimeout(() => window.print(), 120); });
+  $('btnCopyAllSap').addEventListener('click', copyAllMatchedSapCodes);
+
+  // Defaults (smart rematch preserves explicit PO values!)
+  ['defFin', 'defR', 'defL', 'defCovTh'].forEach(id => {
+    $(id).addEventListener('change', () => {
+      saveCurrentPrefsFromUi();
+      updateDefaultsSummary();
+      rematchAll(false);
+    });
+  });
+  $('btnRematchSmart').addEventListener('click', () => rematchAll(false));
+  $('btnRematchForce').addEventListener('click', async () => {
+    if (STATE.poRows.length === 0) return;
+    const ok = await appConfirm(
+      'This will overwrite Finish / R / L / Cover TH on ALL order items (including extracted and manually edited values).\nContinue?',
+      { title: '⚡ Force Defaults', confirmText: 'Yes, Force All', cancelText: 'Cancel' }
+    );
+    if (!ok) return;
+    pushUndoSnapshot('Force Defaults');
+    rematchAll(true);
+  });
+
+  document.querySelectorAll('#covModeGroup .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      STATE.coverMode = btn.dataset.mode;
+      document.querySelectorAll('#covModeGroup .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+      saveCurrentPrefsFromUi();
+      updateDefaultsSummary();
+      rematchAll(false);
+    });
+  });
+
+  document.querySelectorAll('.kpi-card').forEach(card => {
+    card.addEventListener('click', () => {
+      STATE.poFilter = card.dataset.flt;
+      STATE.poLimit = 60;
+      renderPoListOnly();
+    });
+  });
+
+  // Debounced PO Search (NO IndexedDB write!)
+  const debouncedPoSearch = debounce(() => {
+    STATE.poLimit = 60;
+    renderPoListOnly();
+  }, 120, { id: _poSearchTimer });
+  $('poSearchQ').addEventListener('input', debouncedPoSearch);
+  $('btnClearPoSearch').addEventListener('click', () => {
+    $('poSearchQ').value = '';
+    STATE.poLimit = 60;
+    renderPoListOnly();
+  });
+  $('poSort').addEventListener('change', () => {
+    STATE.poSort = $('poSort').value;
+    renderPoListOnly();
+  });
+
+  // No-DB shortcut banner
+  $('btnGoLoadDb').addEventListener('click', () => switchTab('db'));
+
+  // Bulk PO actions
+  $('btnSelAll').addEventListener('click', () => {
+    let cnt = 0;
+    for (const r of STATE.poRows) {
+      if (!r.HasHardBlock && r.Status !== 'CHECK DIMS') {
+        r.Selected = true;
+        cnt++;
+      }
+    }
+    syncPoDataChanged(false);
+    showToast(`Selected ${cnt} item(s)`);
+  });
+  $('btnSelMissing').addEventListener('click', () => {
+    for (const r of STATE.poRows) {
+      if ((r.Status.startsWith('GEN') || r.Status === 'DIFF FINISH' || r.Status === 'DIFF COV TH') &&
+          !r.HasHardBlock && !r.MissingW2 && r.W1 > 0 &&
+          !['HARDWARE', 'LADDER', 'CCHAN', 'VE', 'VE_COV'].includes(r.CadType)) {
+        r.Selected = true;
+      }
+    }
+    syncPoDataChanged(false);
+    showToast('Selected missing CAD items');
+  });
+  $('btnClearSel').addEventListener('click', () => {
+    STATE.poRows.forEach(r => { r.Selected = false; });
+    syncPoDataChanged(false);
+  });
+  $('btnOpenBulk').addEventListener('click', openBulkEditModal);
+  $('btnApplyBulk').addEventListener('click', applyBulkEdit);
+  $('btnClearOrder').addEventListener('click', async () => {
+    if (STATE.poRows.length === 0) return;
+    const ok = await appConfirm('Clear all items from the current order?', {
+      title: '🗑️ Clear Order', confirmText: 'Clear', cancelText: 'Cancel', danger: true
+    });
+    if (!ok) return;
+    await autoArchiveCurrentOrder();
+    pushUndoSnapshot('Clear Order');
+    STATE.poRows = [];
+    STATE.poSourceName = '';
+    $('poSearchQ').value = '';
+    syncPoDataChanged(true);
+    showToast('Order cleared (saved to History)', { onUndo: performUndo });
+  });
+
+  // Event Delegation: PO List
+  $('poList').addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const act = btn.dataset.action;
+    const idx = Number(btn.dataset.idx);
+    if (act === 'copy') copyText(btn.dataset.copy);
+    else if (act === 'open-po-calc') openPoRowInCalc(idx);
+    else if (act === 'open-po-db') openPoRowInDb(idx);
+    else if (act === 'edit-row') openEditRow(idx);
+    else if (act === 'edit-qty') openEditRow(idx, 'erQty');
+    else if (act === 'quick-type') quickFixRowType(idx, btn.dataset.cad);
+    else if (act === 'accept-alt') acceptSuggestedAlternative(idx);
+    else if (act === 'po-load-more') { STATE.poLimit += 60; renderPoListOnly(); }
+  });
+  const updateRowPriceFromInput = target => {
+    const pAct = target.dataset.priceAction;
+    if (!pAct) return;
+    const idx = Number(target.dataset.idx);
+    const r = STATE.poRows[idx];
+    if (!r) return;
+    const card = target.closest('.po-card');
+    const qtyInp = card ? card.querySelector('[data-price-action="qty-num"]') : null;
+    const unitSel = card ? card.querySelector('[data-price-action="qty-unit"]') : null;
+    const prInp = card ? card.querySelector('[data-price-action="unit-price"]') : null;
+
+    const qNum = qtyInp ? Math.max(0, parseNum(qtyInp.value)) : parseQtyNumber(r.QtyText);
+    const uStr = unitSel ? unitSel.value : detectQtyUnit(r.QtyText);
+    r.QtyText = qNum > 0 ? `${fmtNum(qNum)} ${uStr}` : '';
+    r.UnitPrice = prInp ? Math.max(0, parseNum(prInp.value)) : 0;
+
+    const pr = computeRowPricing(r);
+    const totEl = card ? card.querySelector(`[data-line-total="${idx}"]`) : null;
+    if (totEl) totEl.textContent = `= ${pr.lineTotal.toFixed(2)} EGP`;
+    schedulePersistPo();
+  };
+
+  $('poList').addEventListener('input', e => {
+    if (e.target.dataset.priceAction === 'qty-num' || e.target.dataset.priceAction === 'unit-price') {
+      updateRowPriceFromInput(e.target);
+    }
+  });
+
+  $('poList').addEventListener('change', e => {
+    if (e.target.dataset.action === 'toggle-sel') {
+      const idx = Number(e.target.dataset.idx);
+      if (STATE.poRows[idx]) {
+        STATE.poRows[idx].Selected = e.target.checked;
+        schedulePersistPo();
+      }
+    } else if (e.target.dataset.priceAction) {
+      updateRowPriceFromInput(e.target);
+      syncPoDataChanged(false);
+    }
+  });
+
+  // Edit Row Modal
+  $('erCad').addEventListener('change', onEditRowCadChange);
+  $('erCov').addEventListener('change', onEditRowCadChange);
+  $('btnSaveEditRow').addEventListener('click', saveEditedRow);
+  $('btnDelEditRow').addEventListener('click', deleteEditedRow);
+
+  // Order History Modal
+  $('btnSaveCurToHist').addEventListener('click', async () => {
+    if (STATE.poRows.length === 0) { showToast('No active order to save'); return; }
+    await saveOrderToHistory(STATE.poSourceName, STATE.poRows);
+    showToast('Saved to History ✓');
+    openHistoryModal();
+  });
+  $('histList').addEventListener('click', async e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    if (btn.dataset.action === 'hist-load') {
+      const list = await getOrderHistory();
+      const found = list.find(x => x.id === id);
+      if (found) {
+        await autoArchiveCurrentOrder();
+        pushUndoSnapshot('Restore from History');
+        STATE.poSourceName = found.name;
+        STATE.poRows = structuredClone(found.rows);
+        STATE.poFilter = 'ALL';
+        closeModal('mdlHistory');
+        syncPoDataChanged(true);
+        showToast(`Loaded "${found.name}" ✓`);
+      }
+    } else if (btn.dataset.action === 'hist-del') {
+      if (!await appConfirm('Delete this saved order?', { title: 'Delete Order', confirmText: 'Delete', cancelText: 'Cancel', danger: true })) return;
+      await deleteOrderFromHistory(id);
+      openHistoryModal();
+    }
+  });
+
+  // Tab 2: DB Search
+  $('btnClearDb').addEventListener('click', async () => {
+    if (STATE.dbItems.length === 0) return;
+    const ok = await appConfirm('Clear the locally saved SAP database?', {
+      title: '🗑️ Clear Database', confirmText: 'Clear', cancelText: 'Cancel', danger: true
+    });
+    if (!ok) return;
+    STATE.dbItems = [];
+    STATE.dbFileName = '';
+    STATE.dbStats = null;
+    STATE.dbIndex = buildDbIndex([]);
+    await idbSet('db_items', []);
+    await idbSet('db_name', '');
+    await idbSet('db_stats', null);
+    updateTopDbBadge();
+    renderDbSearch();
+    showToast('Saved database cleared');
+  });
+  $('btnResetDb').addEventListener('click', resetDbFilters);
+
+  const debouncedDbSearch = debounce(() => {
+    STATE.dbLimit = 60;
+    renderDbSearch();
+  }, 120, { id: _dbSearchTimer });
+  $('dbQ').addEventListener('input', debouncedDbSearch);
+  for (const key of DB_FACET_KEYS) {
+    const sel = $(DB_FACET_DOM[key].sel);
+    if (sel) sel.addEventListener('change', () => onDbFacetChange(key));
+  }
+  $('dbSwapW').addEventListener('change', () => {
+    STATE.dbLimit = 60;
+    renderDbSearch();
+  });
+  $('btnClearDbSearch').addEventListener('click', () => {
+    $('dbQ').value = '';
+    STATE.dbLimit = 60;
+    renderDbSearch();
+  });
+  document.querySelectorAll('[data-db-preset]').forEach(chip => {
+    chip.addEventListener('click', () => {
+      const p = chip.dataset.dbPreset;
+      const wasActive = isPresetActive(p);
+      for (const k of DB_FACET_KEYS) STATE.dbFilters[k] = '';
+      $('dbQ').value = '';
+      $('dbSwapW').checked = false;
+      if (!wasActive && DB_PRESETS[p]) {
+        Object.assign(STATE.dbFilters, DB_PRESETS[p]);
+      }
+      STATE.dbLimit = 60;
+      renderDbSearch();
+    });
+  });
+
+  // Event Delegation: Removable Active Filter Chips
+  $('dbActiveChips').addEventListener('click', e => {
+    const chip = e.target.closest('[data-clear-facet]');
+    if (!chip) return;
+    const key = chip.dataset.clearFacet;
+    if (key === '__Q__') {
+      $('dbQ').value = '';
+    } else if (DB_FACET_KEYS.includes(key)) {
+      STATE.dbFilters[key] = '';
+    }
+    STATE.dbLimit = 60;
+    renderDbSearch();
+  });
+
+  // Event Delegation: DB Live Banner (Copy Code / Add to Order / Calc on 1 Exact Match)
+  $('dbMatchBanner').addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    if (btn.dataset.action === 'copy') copyText(btn.dataset.copy);
+    else if (btn.dataset.action === 'add-db-po') addDbItemToOrder(btn.dataset.sap);
+    else if (btn.dataset.action === 'open-db-calc') openDbItemInCalc(btn.dataset.sap);
+  });
+
+  // Event Delegation: DB Results
+  $('dbResults').addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    if (btn.dataset.action === 'copy') copyText(btn.dataset.copy);
+    else if (btn.dataset.action === 'add-db-po') addDbItemToOrder(btn.dataset.sap);
+    else if (btn.dataset.action === 'open-db-calc') openDbItemInCalc(btn.dataset.sap);
+    else if (btn.dataset.action === 'db-load-more') { STATE.dbLimit += 60; renderDbSearch(); }
+  });
+
+  // Tab 3: Calculator (auto-sync ALU & ST/SD between Product, Line, and Finish)
+  $('cType').addEventListener('change', () => {
+    const t = $('cType').value;
+    if ($('cLine').value !== 'ALU') {
+      if (t === 'SD') $('cLine').value = 'TRUNK';
+      else if (t === 'ST') $('cLine').value = 'TRAY';
+    }
+    updateCalc();
+  });
+  $('cFin').addEventListener('change', () => {
+    if ($('cFin').value === 'ALU' && $('cLine').value !== 'ALU') {
+      $('cLine').value = 'ALU';
+    }
+    updateCalc();
+  });
+  $('cLine').addEventListener('change', () => {
+    const ln = $('cLine').value;
+    if (ln !== 'ALU' && $('cFin').value === 'ALU') {
+      $('cFin').value = 'HDG50';
+    }
+    if (ln === 'TRUNK' && $('cType').value === 'ST') $('cType').value = 'SD';
+    else if (ln === 'TRAY' && $('cType').value === 'SD') $('cType').value = 'ST';
+    updateCalc();
+  });
+  ['cTH', 'cWithCov', 'cCovTh'].forEach(id => {
+    $(id).addEventListener('change', updateCalc);
+  });
+  ['cW1', 'cW2', 'cW3', 'cH', 'cL', 'cR', 'cAng', 'cQty', 'cCustomRal'].forEach(id => {
+    $(id).addEventListener('input', updateCalc);
+  });
+  $('btnCalcAddOrder').addEventListener('click', addCalcItemToOrder);
+  $('btnCalcSearchDb').addEventListener('click', searchCalcInDb);
+  $('btnCalcCopySap').addEventListener('click', () => copyText($('resSapName').textContent));
+
+  // Tab 4: Gist Admin
+  ['gUser', 'gId', 'gToken', 'gRememberTok'].forEach(id => {
+    $(id).addEventListener('change', () => saveGistCfg(readGistUiCfg()));
+  });
+  $('btnClearGistToken').addEventListener('click', () => {
+    $('gToken').value = '';
+    $('gRememberTok').checked = false;
+    clearGistToken();
+    showToast('Token cleared from this device ✓');
+  });
+  $('btnGistFetch').addEventListener('click', () => fetchGistLive(false));
+  $('btnGistPush').addEventListener('click', pushGistDirect);
+  $('btnGistCopyOpen').addEventListener('click', copyGistTextAndOpen);
+  $('chkKillAll').addEventListener('change', syncGistPreview);
+  $('btnAddDev').addEventListener('click', () => openDevModal(-1));
+  $('btnCopyGistRaw').addEventListener('click', () => copyText($('gistRawOut').value));
+  $('btnGenPass').addEventListener('click', () => {
+    $('dvPass').value = generateSecurePassword(10);
+  });
+  $('btnSaveDev').addEventListener('click', saveDevModal);
+
+  // Event Delegation: Device List
+  $('devList').addEventListener('click', async e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const idx = Number(btn.dataset.idx);
+    const d = STATE.gistDevices[idx];
+    if (!d) return;
+    const act = btn.dataset.action;
+    if (act === 'dev-edit') openDevModal(idx);
+    else if (act === 'dev-role') { d.role = d.role === 'USER' ? 'ADMIN' : 'USER'; renderGistDevices(); }
+    else if (act === 'dev-block') { d.blocked = !d.blocked; renderGistDevices(); }
+    else if (act === 'dev-creds') {
+      const msg = `KAMA CAD & ERP Suite Credentials:\nUser: ${d.name || 'User'}\nDevice ID: ${d.id}\nPassword: ${d.pass || '(Master)'}\nRole: ${d.role}`;
+      copyText(msg);
+    } else if (act === 'dev-del') {
+      const ok = await appConfirm(`Delete device ${d.id}?`, { title: 'Delete Device', confirmText: 'Delete', cancelText: 'Cancel', danger: true });
+      if (ok) { STATE.gistDevices.splice(idx, 1); renderGistDevices(); }
+    }
+  });
+}
+
+// ---------------- Startup & Service Worker Lifecycle ----------------
+window.addEventListener('pagehide', () => { if (_persistPoTimer) flushPersistPoNow(); });
+
+function setupInstallHints() {
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    STATE.deferredPrompt = e;
+    $('installBar').hidden = false;
+  });
+
+  // Detect iOS Safari (no beforeinstallprompt support)
+  const ua = navigator.userAgent || '';
+  const isIos = /iPad|iPhone|iPod/.test(ua) && !window.MSStream;
+  const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  let dismissed = false;
+  try { dismissed = localStorage.getItem('kama_ios_hint_dismissed') === '1'; } catch {}
+  if (isIos && !isStandalone && !dismissed) {
+    $('iosInstallBar').hidden = false;
+  }
+}
+
+function setupServiceWorker() {
+  if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (_reloadingForSw) return;
+    _reloadingForSw = true;
+    window.location.reload();
+  });
+
+  navigator.serviceWorker.register('./sw.js').then(reg => {
+    _swRegistration = reg;
+    if (reg.waiting) {
+      STATE.waitingWorker = reg.waiting;
+      $('swUpdateBar').hidden = false;
+    }
+    reg.addEventListener('updatefound', () => {
+      const nw = reg.installing;
+      if (!nw) return;
+      nw.addEventListener('statechange', () => {
+        if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+          STATE.waitingWorker = nw;
+          $('swUpdateBar').hidden = false;
+        }
+      });
+    });
+  }).catch(() => {});
+}
+
+async function init() {
+  applyTheme(STATE.prefs.theme);
+  populateCatalogControls();
+  applyAdminVisibility(STATE.prefs.adminUnlocked);
+
+  // Restore user preferences
+  $('defFin').value = STATE.prefs.defFin || 'HDG50';
+  $('defR').value = String(STATE.prefs.defR || 200);
+  $('defL').value = String(STATE.prefs.defL || 3000);
+  $('defCovTh').value = String(STATE.prefs.defCovTh || 0);
+  STATE.coverMode = STATE.prefs.coverMode || 'AUTO';
+  document.querySelectorAll('#covModeGroup .seg-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === STATE.coverMode);
+  });
+
+  // Restore Gist configuration
+  const gcfg = loadGistCfg();
+  $('gUser').value = gcfg.user;
+  $('gId').value = gcfg.id;
+  $('gToken').value = gcfg.token;
+  $('gRememberTok').checked = gcfg.rememberToken;
+
+  updateDefaultsSummary();
+  bindEvents();
+  setupInstallHints();
+  updateCalc();
+  applyTabFromUrl();
+  window.addEventListener('hashchange', applyTabFromUrl);
+
+  // Restore offline DB & auto-saved PO from IndexedDB
+  try {
+    const [savedDb, savedNm, savedStats, savedPo, savedSrc] = await Promise.all([
+      idbGet('db_items'),
+      idbGet('db_name'),
+      idbGet('db_stats'),
+      idbGet('po_rows'),
+      idbGet('po_source')
+    ]);
+    if (Array.isArray(savedDb) && savedDb.length > 0) {
+      STATE.dbItems = savedDb;
+      STATE.dbFileName = savedNm || 'Data Base.xlsx';
+      STATE.dbStats = savedStats || null;
+      rebuildDbIndexAndEnsureHay();
+    }
+    if (Array.isArray(savedPo) && savedPo.length > 0) {
+      STATE.poRows = savedPo;
+      STATE.poSourceName = savedSrc || '';
+    }
+  } catch {}
+
+  updateTopDbBadge();
+  renderDbSearch();
+  syncPoDataChanged(true);
+  renderGistDevices();
+
+  const updNet = () => {
+    $('lblNetMode').textContent = navigator.onLine ? 'Online • PWA' : 'Offline Mode';
+  };
+  window.addEventListener('online', updNet);
+  window.addEventListener('offline', updNet);
+  updNet();
+
+  window.addEventListener('beforeunload', () => {
+    if (_persistPoTimer) flushPersistPoNow();
+  });
+
+  setupServiceWorker();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && navigator.onLine && _swRegistration) {
+      _swRegistration.update().catch(() => {});
+    }
+  });
+}
+
+// Module scripts execute deferred, so DOM & deferred vendor scripts are ready
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init);
+} else {
+  init();
+}
+
+// Expose version diagnostic safely
+window.__KAMA_APP_VERSION = APP_VERSION;

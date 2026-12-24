@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="kama Mobile APP, Construction Sector: PO parser & SAP matcher, offline SAP database search, flat pattern & weight calculator, and 40-char SAP naming.">
+  <meta name="theme-color" content="#0F172A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="kama Mobile APP">
+  <title>kama Mobile APP</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <!-- Heavy vendor libs (SheetJS & PDF.js) are lazy-loaded on demand via js/vendor-loader.js for instant startup -->
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+
+  <!-- STANDARD DATALISTS (populated from catalog.js as single source of truth) -->
+  <datalist id="stdWidths"></datalist>
+  <datalist id="stdHeights"></datalist>
+  <datalist id="stdTh"></datalist>
+
+  <!-- TOP HEADER -->
+  <header class="app-bar">
+    <div class="brand-box">
+      <div class="brand-logo" id="brandLogoTrigger" title="KAMA Manufacturing"><img src="./logo.png" alt="KAMA Logo" width="32" height="32"></div>
+      <div class="brand-txt">
+        <h1 class="brand-title">kama mobile APP</h1>
+        <div class="brand-sector" style="font-size:11px;opacity:.85">Construction Sector</div>
+        <div class="brand-sub"><span>v1.0.12</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+      </div>
+    </div>
+    <div class="top-right">
+      <button type="button" class="icon-btn" id="btnTheme" aria-label="Toggle dark/light theme" title="Toggle theme">🌙</button>
+      <button type="button" class="db-chip" id="btnTopDb" aria-label="Database status">
+        <span class="db-dot" aria-hidden="true"></span>
+        <span id="lblTopDb">Load Database</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- PWA INSTALL PROMPT BAR (Android/Desktop) -->
+  <div class="notice-bar" id="installBar" hidden>
+    <span>📲 Install kama Mobile APP on your home screen as an app</span>
+    <div class="notice-actions">
+      <button type="button" class="btn btn-xs" id="btnPwaInstall" style="background:#FFF; color:#0369A1; border:none;">Install Now</button>
+      <button type="button" class="notice-close" id="btnInstallDismiss" aria-label="Dismiss">✕</button>
+    </div>
+  </div>
+
+  <!-- iOS SAFARI INSTALL HINT -->
+  <div class="notice-bar ios" id="iosInstallBar" hidden>
+    <span>📲 On iPhone: tap Share then <b>Add to Home Screen</b> to install</span>
+    <button type="button" class="notice-close" id="btnIosDismiss" aria-label="Dismiss">✕</button>
+  </div>
+
+  <!-- SERVICE WORKER UPDATE BAR -->
+  <div class="notice-bar update" id="swUpdateBar" hidden>
+    <span>✨ A new app update is ready</span>
+    <div class="notice-actions">
+      <button type="button" class="btn btn-xs" id="btnSwReload" style="background:#FFF; color:#15803D; border:none;">Update Now</button>
+      <button type="button" class="notice-close" id="btnSwDismiss" aria-label="Later">✕</button>
+    </div>
+  </div>
+
+  <main class="app-main">
+
+    <!-- ==================== TAB 1: PO & SAP MATCHER ==================== -->
+    <section id="tab-po" class="tab-panel active" role="tabpanel" aria-labelledby="navPo">
+      <div class="card no-print">
+        <div class="card-title">
+          <span>📋 PO Parser &amp; SAP Matcher</span>
+          <span class="source-pill" id="lblPoSource">No order loaded</span>
+        </div>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <label class="btn btn-sky" style="flex:1;" for="inpPoExcel">
+            📄 Excel / CSV
+            <input type="file" id="inpPoExcel" accept=".xlsx,.xls,.csv" class="sr-only">
+          </label>
+          <label class="btn btn-blue" style="flex:1;" for="inpPoPdf">
+            📑 PDF / Image
+            <input type="file" id="inpPoPdf" accept=".pdf,.png,.jpg,.jpeg,.webp,image/*" class="sr-only">
+          </label>
+          <button type="button" class="btn" id="btnOpenPaste" style="flex:1;">📋 Paste / Text</button>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-sm btn-teal" id="btnAddManual" style="flex:1;">➕ Add Item</button>
+          <button type="button" class="btn btn-sm" id="btnOpenHistory" style="flex:1;">🕘 History</button>
+          <label class="btn btn-sm" style="flex:1;" for="inpPoJson">
+            📂 Load JSON
+            <input type="file" id="inpPoJson" accept=".json" class="sr-only">
+          </label>
+          <button type="button" class="btn btn-sm btn-green" id="btnOpenExport" style="flex:1.15;" disabled>📤 Export / Share</button>
+        </div>
+      </div>
+
+      <!-- COLLAPSIBLE DEFAULTS & COVER MODE -->
+      <details class="card no-print defaults-card" id="poDefaultsDetails">
+        <summary>
+          <span>⚙️ Order Default Settings</span>
+          <span class="defaults-summary-right">
+            <span class="defaults-pill" id="lblDefsSummary">HDG50 • R200 • L3000 • Auto</span>
+            <span class="defaults-chev" aria-hidden="true">▼</span>
+          </span>
+        </summary>
+        <div class="defaults-body">
+          <div class="btn-row" style="margin-bottom:9px; justify-content:flex-end;">
+            <button type="button" class="btn btn-sm btn-sky" id="btnRematchSmart" title="Apply to unspecified values only">🔄 Re-Match</button>
+            <button type="button" class="btn btn-sm" id="btnRematchForce" title="Force defaults onto all items">⚡ Force All</button>
+          </div>
+          <div class="form-grid-4">
+            <div class="field">
+              <label for="defFin">Default Finish</label>
+              <select id="defFin"></select>
+            </div>
+            <div class="field">
+              <label for="defR">Default R (mm)</label>
+              <select id="defR">
+                <option value="200">200</option>
+                <option value="300">300</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="defL">Default L (mm)</label>
+              <select id="defL">
+                <option value="3000">3000</option>
+                <option value="2500">2500</option>
+                <option value="2000">2000</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="defCovTh">Cover TH (mm)</label>
+              <select id="defCovTh">
+                <option value="0">Auto (1.25/1.5)</option>
+                <option value="1.25">1.25 mm</option>
+                <option value="1.5">1.5 mm</option>
+                <option value="2">2.0 mm</option>
+              </select>
+            </div>
+          </div>
+          <div class="seg-group" id="covModeGroup" role="group" aria-label="Cover mode">
+            <button type="button" class="seg-btn active" data-mode="AUTO">Auto (From PO)</button>
+            <button type="button" class="seg-btn" data-mode="NO_COV">Body Only</button>
+            <button type="button" class="seg-btn" data-mode="COMBINED_ONLY">1 Code (+W.C)</button>
+          </div>
+        </div>
+      </details>
+
+      <!-- NO DATABASE WARNING BANNER -->
+      <div id="poNoDbBar" class="no-db-bar no-print" hidden>
+        <span>⚠️ No SAP Database loaded — all items are marked as missing CAD.</span>
+        <button type="button" class="btn btn-xs btn-sky" id="btnGoLoadDb">📥 Load Database</button>
+      </div>
+
+      <!-- AUDIT SUMMARY BANNER -->
+      <div id="auditBar" class="audit-bar" hidden></div>
+
+      <!-- ESTIMATED ORDER WEIGHT & PAINT AREA TOTALS -->
+      <div id="poTotalsBar" class="po-totals-bar" hidden></div>
+
+      <!-- 4 KPI FILTER CARDS -->
+      <div class="kpi-grid" role="group" aria-label="Filter items by status">
+        <button type="button" class="kpi-card active" data-flt="ALL" aria-pressed="true">
+          <div class="kpi-lbl">Total Items</div>
+          <div class="kpi-val" id="kpiAll">0</div>
+        </button>
+        <button type="button" class="kpi-card k-green" data-flt="MATCH" aria-pressed="false">
+          <div class="kpi-lbl">SAP Matched</div>
+          <div class="kpi-val" id="kpiMatch">0</div>
+        </button>
+        <button type="button" class="kpi-card k-blue" data-flt="MISSING" aria-pressed="false">
+          <div class="kpi-lbl">Missing (GEN CAD)</div>
+          <div class="kpi-val" id="kpiMiss">0</div>
+        </button>
+        <button type="button" class="kpi-card k-amber" data-flt="REVIEW" aria-pressed="false">
+          <div class="kpi-lbl">Review / Warning</div>
+          <div class="kpi-val" id="kpiRev">0</div>
+        </button>
+      </div>
+
+      <!-- QUICK ROW ACTIONS + IN-ORDER SEARCH & SORT -->
+      <div class="card no-print" id="poBulkBar" hidden style="padding:10px 12px;">
+        <div class="search-toolbar">
+          <div class="field">
+            <label for="poSearchQ" class="sr-only">Filter inside order</label>
+            <div class="search-wrap">
+              <input type="text" id="poSearchQ" placeholder="🔍 Filter order items (e.g. Reducer, 800, 1040)...">
+              <button type="button" class="search-clear" id="btnClearPoSearch" aria-label="Clear search" hidden>✕</button>
+            </div>
+          </div>
+          <div class="field" style="min-width:140px;">
+            <label for="poSort" class="sr-only">Sort items</label>
+            <select id="poSort" aria-label="Sort items">
+              <option value="LINE">File Order (#)</option>
+              <option value="STATUS">By Status</option>
+              <option value="WIDTH_DESC">Width (Largest)</option>
+              <option value="TYPE">By CAD Type</option>
+            </select>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn btn-xs" id="btnSelAll">☑️ Select All</button>
+          <button type="button" class="btn btn-xs" id="btnSelMissing">☑️ Select Missing</button>
+          <button type="button" class="btn btn-xs" id="btnClearSel">⬜ Clear Selection</button>
+          <button type="button" class="btn btn-xs btn-sky" id="btnOpenBulk">✏️ Bulk Edit</button>
+          <button type="button" class="btn btn-xs btn-green" id="btnCopyAllSap">📋 Copy SAP Codes</button>
+          <button type="button" class="btn btn-xs btn-red" id="btnClearOrder">🗑️ Clear Order</button>
+        </div>
+      </div>
+
+      <!-- ORDER ROWS LIST -->
+      <div id="poList" class="order-list"></div>
+    </section>
+
+    <!-- ==================== TAB 2: ADVANCED SAP DB SEARCH (EXCEL-PARITY 14 CRITERIA) ==================== -->
+    <section id="tab-db" class="tab-panel" role="tabpanel" aria-labelledby="navDb">
+      <div class="card">
+        <div class="card-title">
+          <span>🗄️ SAP Database (Offline Ready)</span>
+          <span class="muted" id="lblDbCount">0 items</span>
+        </div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <label class="btn btn-sky" style="flex:1;" for="inpDbFile">
+            📥 Load / Update Data Base.xlsx
+            <input type="file" id="inpDbFile" accept=".xlsx,.xls" class="sr-only">
+          </label>
+          <button type="button" class="btn btn-red btn-sm" id="btnClearDb">🗑️ Clear Saved</button>
+        </div>
+        <div class="muted" id="lblDbMeta">Upload <span class="mono">Data Base.xlsx</span> or <span class="mono">Data Base 2.xlsx</span> once and it will stay saved offline on your device.</div>
+        <div class="db-stats" id="dbStatsBar"></div>
+      </div>
+
+      <!-- COLLAPSIBLE GUIDED SPEC SEARCH (clean blank selects like Excel Search) -->
+      <details class="card db-filters-card" id="dbFiltersDetails" open>
+        <summary>
+          <span>🔍 Guided Spec Search</span>
+          <span class="defaults-summary-right">
+            <span class="defaults-pill" id="lblDbFiltersBadge">14 criteria</span>
+            <span class="defaults-chev" aria-hidden="true">▼</span>
+          </span>
+        </summary>
+        <div class="db-filters-body">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+            <span class="muted">Select only the specs you know — inapplicable fields lock automatically.</span>
+            <button type="button" class="btn btn-xs btn-red" id="btnResetDb">🔄 Reset All</button>
+          </div>
+
+          <div class="field" style="margin-bottom:9px;">
+            <label for="dbQ" class="sr-only">Keyword or SAP code search</label>
+            <div class="search-wrap">
+              <input type="text" id="dbQ" placeholder="Quick search by keyword or SAP code (e.g. 1021738, VOED, 800)...">
+              <button type="button" class="search-clear" id="btnClearDbSearch" aria-label="Clear search" hidden>✕</button>
+            </div>
+          </div>
+
+          <div class="db-criteria-grid">
+            <div class="field" id="dbWrapFamily">
+              <label for="dbFFamily">Family</label>
+              <select id="dbFFamily" data-facet="Family"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapType">
+              <label for="dbFType">Type</label>
+              <select id="dbFType" data-facet="Type"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapFittingType">
+              <label for="dbFFitType">Fitting Type</label>
+              <select id="dbFFitType" data-facet="FittingType"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapWithCover">
+              <label for="dbFWithCov">With Cover</label>
+              <select id="dbFWithCov" data-facet="WithCover"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapCoverTH">
+              <label for="dbFCovTh">Cover Thickness</label>
+              <select id="dbFCovTh" data-facet="CoverTH"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapFinish">
+              <label for="dbFFin">Finish</label>
+              <select id="dbFFin" data-facet="Finish"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapRungSpacing">
+              <label for="dbFRungSp">Rung Spacing</label>
+              <select id="dbFRungSp" data-facet="RungSpacing"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapRungSize">
+              <label for="dbFRungSz">Rung Size</label>
+              <select id="dbFRungSz" data-facet="RungSize"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapL">
+              <label for="dbFL">Length (L)</label>
+              <select id="dbFL" data-facet="L"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapW1">
+              <label for="dbFW1">Width 1 (W1)</label>
+              <select id="dbFW1" data-facet="W1"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapW2">
+              <label for="dbFW2">Width 2 (W2)</label>
+              <select id="dbFW2" data-facet="W2"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapH">
+              <label for="dbFH">Height (H)</label>
+              <select id="dbFH" data-facet="H"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapTH">
+              <label for="dbFTh">Thickness (T)</label>
+              <select id="dbFTh" data-facet="TH"><option value=""></option></select>
+            </div>
+            <div class="field" id="dbWrapR">
+              <label for="dbFR">Radius (R)</label>
+              <select id="dbFR" data-facet="R"><option value=""></option></select>
+            </div>
+          </div>
+
+          <div class="chip-strip">
+            <label class="q-chip" id="dbSwapWChip" for="dbSwapW">
+              <input type="checkbox" id="dbSwapW" style="margin:0;"> Match W1/W2 Either Order
+            </label>
+            <button type="button" class="q-chip" data-db-preset="ST_TRAY">Straight Tray</button>
+            <button type="button" class="q-chip" data-db-preset="ST_TRUNK">Straight Trunk</button>
+            <button type="button" class="q-chip" data-db-preset="ST_COVER">Straight Cover</button>
+            <button type="button" class="q-chip" data-db-preset="HT">H.TEE</button>
+            <button type="button" class="q-chip" data-db-preset="CR">C.Reducer</button>
+            <button type="button" class="q-chip" data-db-preset="HE90">H.Elbow 90</button>
+            <button type="button" class="q-chip" data-db-preset="LADDER">Ladder</button>
+          </div>
+        </div>
+      </details>
+
+      <!-- ACTIVE FILTER CHIPS (always visible even when filters are collapsed) -->
+      <div id="dbActiveChips" class="active-chips" hidden></div>
+
+      <!-- EXCEL-STYLE LIVE MATCH RESULT BANNER -->
+      <div id="dbMatchBanner" class="db-match-banner" hidden></div>
+
+      <div id="dbResults"></div>
+    </section>
+
+    <!-- ==================== TAB 3: FLAT PATTERN, WEIGHT & 40-CHAR SAP CALC ==================== -->
+    <section id="tab-calc" class="tab-panel" role="tabpanel" aria-labelledby="navCalc">
+      <div class="card">
+        <div class="card-title"><span>📐 Flat Pattern, Weight &amp; SAP Naming Calculator</span></div>
+        <div class="form-grid">
+          <div class="field">
+            <label for="cType">Product (CAD Type)</label>
+            <select id="cType"></select>
+          </div>
+          <div class="field">
+            <label for="cLine">Line / Material</label>
+            <select id="cLine">
+              <option value="TRAY">Tray (Steel 7.85)</option>
+              <option value="TRUNK">Trunk (Steel 7.85)</option>
+              <option value="ALU">Aluminum (2.70)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cW1">W1 (mm)</label>
+            <input type="number" inputmode="numeric" id="cW1" list="stdWidths" value="300" min="1">
+          </div>
+          <div class="field hi-w2" id="cW2Wrap">
+            <label for="cW2">W2 / Branch (mm)</label>
+            <input type="number" inputmode="numeric" id="cW2" list="stdWidths" value="150" min="1">
+          </div>
+          <div class="field" id="cW3Wrap" hidden>
+            <label for="cW3">W3 (3-Way Tee)</label>
+            <input type="number" inputmode="numeric" id="cW3" list="stdWidths" value="300" min="1">
+          </div>
+          <div class="field" id="cHWrap">
+            <label for="cH" id="cHLabel">Height H (mm)</label>
+            <input type="number" inputmode="numeric" id="cH" list="stdHeights" value="100" min="1">
+          </div>
+          <div class="field">
+            <label for="cTH">Thickness TH (mm)</label>
+            <select id="cTH">
+              <option value="1.0">1.0</option>
+              <option value="1.25">1.25</option>
+              <option value="1.5" selected>1.5</option>
+              <option value="2.0">2.0</option>
+              <option value="2.5">2.5</option>
+            </select>
+          </div>
+          <div class="field" id="cLWrap">
+            <label for="cL">Length L (mm)</label>
+            <input type="number" inputmode="numeric" id="cL" value="3000" min="1">
+          </div>
+          <div class="field" id="cRAngWrap">
+            <label for="cR">Radius R / Angle °</label>
+            <div style="display:flex; gap:5px;">
+              <input type="number" inputmode="numeric" id="cR" value="200" min="30" aria-label="Radius R">
+              <input type="number" inputmode="numeric" id="cAng" value="90" min="1" max="180" aria-label="Angle degrees">
+            </div>
+          </div>
+          <div class="field">
+            <label for="cQty">Quantity (Qty)</label>
+            <input type="number" inputmode="numeric" id="cQty" value="1" min="1">
+          </div>
+          <div class="field">
+            <label for="cFin">Finish</label>
+            <select id="cFin"></select>
+          </div>
+          <div class="field" id="cCustomRalWrap" hidden>
+            <label for="cCustomRal">RAL Code (4 digits)</label>
+            <input type="text" inputmode="numeric" id="cCustomRal" class="mono" maxlength="4" value="7032">
+          </div>
+        </div>
+
+        <div class="btn-row" style="margin-top:9px;" id="cWithCovRow">
+          <label class="q-chip" for="cWithCov">
+            <input type="checkbox" id="cWithCov" style="margin:0;"> With Cover (+W.C)
+          </label>
+          <select id="cCovTh" aria-label="Cover thickness" hidden style="min-height:32px; padding:4px 9px; border-radius:8px; border:1px solid var(--border-strong); background:var(--input-bg); color:var(--text); font-size:12px; font-weight:700;">
+            <option value="1.25">+C1.25</option>
+            <option value="1.5">+C1.5</option>
+            <option value="2">+C2</option>
+          </select>
+        </div>
+
+        <div class="calc-res">
+          <div id="calcWarn" class="calc-warn" hidden></div>
+          <div style="font-size:11.5px; color:#CBD5E1; font-weight:700;">Estimated Flat Pattern &amp; Weight (KAMA)</div>
+          <div class="calc-grid">
+            <div class="calc-metric"><div class="k">Flat Width</div><div class="v" id="resFlat">514 mm</div></div>
+            <div class="calc-metric"><div class="k">Unit Weight (Net)</div><div class="v" id="resWt">18.16 kg</div></div>
+            <div class="calc-metric"><div class="k">Total Weight</div><div class="v" id="resTotWt">18.16 kg</div></div>
+            <div class="calc-metric"><div class="k">Total Paint Area</div><div class="v" id="resArea">3.08 m²</div></div>
+          </div>
+          <div class="calc-note" id="calcGeomNote"></div>
+          <div style="font-size:11.5px; color:#CBD5E1; font-weight:700; margin-top:12px;">SAP / Database Description (Auto Naming Rule)</div>
+          <div class="sap-name-box" id="resSapName">HDG ST W300 H100 TH1.5 L3000 50 M</div>
+          <div class="char-meter ok" id="resCharMeter">
+            <span id="resCharTxt">33 / 40 chars — Within SAP limit ✓</span>
+            <div class="btn-row">
+              <button type="button" class="btn btn-xs btn-teal" id="btnCalcAddOrder">➕ Add to Order</button>
+              <button type="button" class="btn btn-xs btn-amber" id="btnCalcSearchDb">🔍 Match in DB</button>
+              <button type="button" class="btn btn-xs btn-sky" id="btnCalcCopySap">📋 Copy Name</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: ADMIN GIST CONTROL (Hidden until unlocked) ==================== -->
+    <section id="tab-admin" class="tab-panel" role="tabpanel" aria-labelledby="navAdmin">
+      <div class="card">
+        <div class="card-title">
+          <span>🔐 Device &amp; Access Control (GitHub Gist)</span>
+          <div class="btn-row">
+            <button type="button" class="btn btn-sm btn-sky" id="btnGistFetch">🔄 Fetch Gist</button>
+            <button type="button" class="btn btn-sm btn-red" id="btnLockAdmin" title="Hide Admin tab">🔒 Hide</button>
+          </div>
+        </div>
+        <div class="sec-note">
+          ⚠️ Security Note: Gist credentials are never stored in source code. Enter your <b>Username</b> and <b>Gist ID</b> once on your own device, and use a <b>Fine-grained Token</b> scoped only to Gists.
+        </div>
+        <div class="form-grid" style="margin-bottom:8px;">
+          <div class="field">
+            <label for="gUser">GitHub Username</label>
+            <input type="text" id="gUser" class="mono" placeholder="username">
+          </div>
+          <div class="field">
+            <label for="gId">Gist ID</label>
+            <input type="text" id="gId" class="mono" placeholder="32-char gist id">
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:8px;">
+          <label for="gToken">GitHub Token (Optional — for direct push)</label>
+          <div style="display:flex; gap:6px;">
+            <input type="password" id="gToken" class="mono" placeholder="github_pat_... or ghp_..." autocomplete="off">
+            <button type="button" class="btn btn-sm btn-red" id="btnClearGistToken" title="Clear token">Clear</button>
+          </div>
+        </div>
+        <label class="chk-inline" for="gRememberTok" style="margin-bottom:10px;">
+          <input type="checkbox" id="gRememberTok"> Remember token on this device (otherwise kept for this session only)
+        </label>
+        <div class="btn-row">
+          <button type="button" class="btn btn-sm btn-green" id="btnGistPush" style="flex:1;">🚀 Save &amp; Push to Gist</button>
+          <button type="button" class="btn btn-sm btn-dark" id="btnGistCopyOpen" style="flex:1;">📋 Copy &amp; Open Gist</button>
+        </div>
+      </div>
+
+      <div class="kill-banner">
+        <div>
+          <div class="kill-title">⛔ Emergency Kill-Switch (KILL_ALL)</div>
+          <div class="kill-sub">When enabled and pushed to Gist, all desktop instances stop immediately</div>
+        </div>
+        <input type="checkbox" id="chkKillAll" aria-label="Enable KILL_ALL emergency stop" style="width:22px; height:22px; accent-color:#DC2626;">
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>💻 Authorized Devices (<span id="lblDevCnt">0</span>)</span>
+          <button type="button" class="btn btn-sm btn-blue" id="btnAddDev">+ Add Device</button>
+        </div>
+        <div id="devList"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>📝 Preview: kama_access.txt</span>
+          <button type="button" class="btn btn-sm" id="btnCopyGistRaw">Copy</button>
+        </div>
+        <textarea id="gistRawOut" class="paste-area" readonly aria-label="kama_access.txt preview"></textarea>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- BOTTOM NAVIGATION (3 tabs by default; 4th Admin tab unlocks via 5-tap logo or ?admin=1) -->
+  <nav class="bottom-nav" id="bottomNav" role="tablist" aria-label="Main navigation">
+    <button type="button" class="nav-btn active" id="navPo" role="tab" aria-selected="true" data-tab="po">
+      <span class="ico" aria-hidden="true">📋</span><span>Orders</span>
+    </button>
+    <button type="button" class="nav-btn" id="navDb" role="tab" aria-selected="false" data-tab="db">
+      <span class="ico" aria-hidden="true">🗄️</span><span>Database</span>
+    </button>
+    <button type="button" class="nav-btn" id="navCalc" role="tab" aria-selected="false" data-tab="calc">
+      <span class="ico" aria-hidden="true">📐</span><span>CAD Calc</span>
+    </button>
+    <button type="button" class="nav-btn" id="navAdmin" role="tab" aria-selected="false" data-tab="admin" hidden>
+      <span class="ico" aria-hidden="true">🔐</span><span>Admin Gist</span>
+    </button>
+  </nav>
+
+  <!-- MODAL: EXPORT & SHARE BOTTOM SHEET -->
+  <div class="modal-bg" id="mdlExport" role="dialog" aria-modal="true" aria-labelledby="exportMdlTitle">
+    <div class="modal-sheet">
+      <div class="modal-hdr">
+        <div class="modal-title" id="exportMdlTitle">📤 Export &amp; Share Order</div>
+        <button type="button" class="close-x" data-close-modal="mdlExport" aria-label="Close">✕</button>
+      </div>
+      <div class="export-list">
+        <button type="button" class="btn btn-sky export-opt" id="btnExpJson">
+          <span class="export-opt-main">
+            <span>💾 Save Desktop Order File (.json)</span>
+            <span class="export-opt-sub">Ready for direct import in KAMA Desktop via Load Order</span>
+          </span>
+          <span aria-hidden="true">→</span>
+        </button>
+        <button type="button" class="btn btn-green export-opt" id="btnExpXlsx">
+          <span class="export-opt-main">
+            <span>📊 Export Excel Report (.xlsx)</span>
+            <span class="export-opt-sub">Full table with all columns and AutoFilter enabled</span>
+          </span>
+          <span aria-hidden="true">→</span>
+        </button>
+        <button type="button" class="btn btn-amber export-opt" id="btnShareWa">
+          <span class="export-opt-main">
+            <span>📤 Share WhatsApp Summary</span>
+            <span class="export-opt-sub">Clean breakdown of matched codes, missing items, and review alerts</span>
+          </span>
+          <span aria-hidden="true">→</span>
+        </button>
+        <button type="button" class="btn export-opt" id="btnExpCsv">
+          <span class="export-opt-main">
+            <span>🧾 Export CSV File (.csv)</span>
+            <span class="export-opt-sub">Lightweight spreadsheet format compatible with Excel &amp; SAP</span>
+          </span>
+          <span aria-hidden="true">→</span>
+        </button>
+        <button type="button" class="btn export-opt" id="btnPrintPo">
+          <span class="export-opt-main">
+            <span>🖨️ Print / Save PDF</span>
+            <span class="export-opt-sub">Clean light-mode print layout even when Dark Mode is active</span>
+          </span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PASTE TEXT -->
+  <div class="modal-bg" id="mdlPaste" role="dialog" aria-modal="true" aria-labelledby="pasteMdlTitle">
+    <div class="modal-sheet">
+      <div class="modal-hdr">
+        <div class="modal-title" id="pasteMdlTitle">📋 Paste Order Text (WhatsApp / Excel / PDF)</div>
+        <button type="button" class="close-x" data-close-modal="mdlPaste" aria-label="Close">✕</button>
+      </div>
+      <div class="field" style="margin-bottom:10px;">
+        <label for="pasteName">Order Name (Optional)</label>
+        <input type="text" id="pasteName" placeholder="e.g. Order_Defcon">
+      </div>
+      <div class="field" style="margin-bottom:12px;">
+        <label for="pasteBox">Order Text</label>
+        <textarea id="pasteBox" class="paste-area" placeholder="Paste order lines here..."></textarea>
+      </div>
+      <button type="button" class="btn btn-sky btn-full" id="btnRunPaste">⚡ Parse &amp; Match Against Database</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT PO ROW -->
+  <div class="modal-bg" id="mdlEditRow" role="dialog" aria-modal="true" aria-labelledby="editRowTitle">
+    <div class="modal-sheet">
+      <div class="modal-hdr">
+        <div class="modal-title" id="editRowTitle">Edit Item</div>
+        <button type="button" class="close-x" data-close-modal="mdlEditRow" aria-label="Close">✕</button>
+      </div>
+      <div class="field" style="margin-bottom:8px;">
+        <label for="erDesc">Client Description</label>
+        <input type="text" id="erDesc" class="ltr" placeholder="e.g. HDG Horizontal Tee 800x100">
+      </div>
+      <div class="form-grid" style="margin-bottom:10px;">
+        <div class="field"><label for="erCad">CAD Type</label><select id="erCad"></select></div>
+        <div class="field">
+          <label for="erLine">Line</label>
+          <select id="erLine">
+            <option value="Tray">Tray</option>
+            <option value="Trunk">Trunk</option>
+            <option value="Cover">Cover</option>
+            <option value="C-Chan">C-Chan</option>
+            <option value="Ladder">Ladder</option>
+            <option value="Hardware">Hardware</option>
+          </select>
+        </div>
+        <div class="field"><label for="erW1">W1 (mm)</label><input type="number" inputmode="numeric" id="erW1" list="stdWidths"></div>
+        <div class="field hi-w2" id="erW2Wrap"><label for="erW2">W2 (Reducer/Tee/Cross only)</label><input type="number" inputmode="numeric" id="erW2" list="stdWidths"></div>
+        <div class="field"><label for="erH">H (mm)</label><input type="number" inputmode="numeric" id="erH" list="stdHeights"></div>
+        <div class="field"><label for="erTH">TH (mm)</label><input type="number" inputmode="decimal" step="0.05" id="erTH" list="stdTh"></div>
+        <div class="field" id="erRWrap"><label for="erR">R (mm)</label><input type="number" inputmode="numeric" id="erR"></div>
+        <div class="field" id="erAngWrap"><label for="erAng">Angle (°)</label><input type="number" inputmode="numeric" id="erAng"></div>
+        <div class="field" id="erLWrap"><label for="erL">L (mm)</label><input type="number" inputmode="numeric" id="erL"></div>
+        <div class="field"><label for="erFin">Finish (HDG50 / GL / GL/5017)</label><input type="text" id="erFin" class="mono"></div>
+        <div class="field"><label for="erQty">Qty (e.g. 10 Pcs / 30 M)</label><input type="text" id="erQty" class="mono" placeholder="10 Pcs"></div>
+        <div class="field"><label for="erPrice">Unit Price (EGP)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="erPrice" class="mono" placeholder="0.00"></div>
+        <div class="field">
+          <label for="erSn">PO SN / PO SAP</label>
+          <div style="display:flex; gap:5px;">
+            <input type="text" inputmode="numeric" id="erSn" class="mono" placeholder="SN" style="width:40%;">
+            <input type="text" inputmode="numeric" id="erPoSap" class="mono" placeholder="PO SAP" style="width:60%;" aria-label="PO SAP">
+          </div>
+        </div>
+        <div class="field" style="justify-content:center;">
+          <label class="chk-inline" for="erCov" style="margin-top:10px;">
+            <input type="checkbox" id="erCov"> With Cover (+Cov)
+          </label>
+        </div>
+        <div class="field" id="erCovThWrap"><label for="erCovTh">Cover TH (mm)</label><input type="number" inputmode="decimal" step="0.05" id="erCovTh" list="stdTh" placeholder="1.25 / 1.5"></div>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-sky" id="btnSaveEditRow" style="flex:2;">💾 Save &amp; Match</button>
+        <button type="button" class="btn btn-red" id="btnDelEditRow" style="flex:1;">🗑️ Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: BULK EDIT SELECTED ROWS -->
+  <div class="modal-bg" id="mdlBulk" role="dialog" aria-modal="true" aria-labelledby="bulkTitle">
+    <div class="modal-sheet">
+      <div class="modal-hdr">
+        <div class="modal-title" id="bulkTitle">✏️ Bulk Edit Selected Items</div>
+        <button type="button" class="close-x" data-close-modal="mdlBulk" aria-label="Close">✕</button>
+      </div>
+      <div class="muted" style="margin-bottom:10px;">Leave any field blank / "No change" to keep its current value.</div>
+      <div class="form-grid" style="margin-bottom:12px;">
+        <div class="field">
+          <label for="bkFin">Change Finish</label>
+          <input type="text" id="bkFin" class="mono" placeholder="HDG50 or GL/5017">
+        </div>
+        <div class="field">
+          <label for="bkLine">Change Line</label>
+          <select id="bkLine">
+            <option value="">No change</option>
+            <option value="Tray">Tray</option>
+            <option value="Trunk">Trunk</option>
+            <option value="Cover">Cover</option>
+            <option value="C-Chan">C-Chan</option>
+            <option value="Ladder">Ladder</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="bkTh">Change Thickness TH (mm)</label>
+          <input type="number" inputmode="decimal" step="0.05" id="bkTh" list="stdTh" placeholder="1.5">
+        </div>
+        <div class="field">
+          <label for="bkL">Change Length L (mm)</label>
+          <input type="number" inputmode="numeric" id="bkL" placeholder="2000">
+        </div>
+        <div class="field">
+          <label for="bkR">Change Radius R (mm)</label>
+          <input type="number" inputmode="numeric" id="bkR" placeholder="200">
+        </div>
+        <div class="field">
+          <label for="bkCov">Cover Status (+Cover)</label>
+          <select id="bkCov">
+            <option value="">No change</option>
+            <option value="ON">Add Cover</option>
+            <option value="OFF">Remove Cover</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="bkCovTh">Cover TH (mm)</label>
+          <input type="number" inputmode="decimal" step="0.05" id="bkCovTh" list="stdTh" placeholder="1.25 / 1.5">
+        </div>
+      </div>
+      <button type="button" class="btn btn-sky btn-full" id="btnApplyBulk">✅ Apply &amp; Re-Match</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ORDER HISTORY -->
+  <div class="modal-bg" id="mdlHistory" role="dialog" aria-modal="true" aria-labelledby="histTitle">
+    <div class="modal-sheet">
+      <div class="modal-hdr">
+        <div class="modal-title" id="histTitle">🕘 Saved Order History</div>
+        <button type="button" class="close-x" data-close-modal="mdlHistory" aria-label="Close">✕</button>
+      </div>
+      <div class="btn-row" style="margin-bottom:10px;">
+        <button type="button" class="btn btn-sm btn-sky btn-full" id="btnSaveCurToHist">💾 Save Current Order to History</button>
+      </div>
+      <div id="histList"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: EXCEL SHEET PICKER -->
+  <div class="modal-bg" id="mdlSheetPicker" role="dialog" aria-modal="true" aria-labelledby="sheetPickTitle">
+    <div class="modal-sheet">
+      <div class="modal-hdr">
+        <div class="modal-title" id="sheetPickTitle">📄 Select Worksheet</div>
+        <button type="button" class="close-x" id="sheetPickerClose" aria-label="Cancel">✕</button>
+      </div>
+      <div class="muted" style="margin-bottom:10px;">This Excel workbook has multiple sheets — choose the sheet containing the order table:</div>
+      <div class="sheet-pick-list" id="sheetPickerList"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD/EDIT GIST DEVICE -->
+  <div class="modal-bg" id="mdlDev" role="dialog" aria-modal="true" aria-labelledby="devMdlTitle">
+    <div class="modal-sheet">
+      <div class="modal-hdr">
+        <div class="modal-title" id="devMdlTitle">Add Device</div>
+        <button type="button" class="close-x" data-close-modal="mdlDev" aria-label="Close">✕</button>
+      </div>
+      <div class="field" style="margin-bottom:8px;">
+        <label for="dvId">Device ID (e.g. AAAA-BBBB-CCCC-DDDD)</label>
+        <input type="text" id="dvId" class="mono" placeholder="XXXX-XXXX-XXXX-XXXX">
+      </div>
+      <div class="form-grid" style="margin-bottom:10px;">
+        <div class="field">
+          <label for="dvPass">Device Password</label>
+          <div style="display:flex; gap:5px;">
+            <input type="text" id="dvPass" class="mono" placeholder="Strong password">
+            <button type="button" class="btn btn-sm" id="btnGenPass" title="Generate secure password">🎲</button>
+          </div>
+        </div>
+        <div class="field"><label for="dvName">User Name</label><input type="text" id="dvName" placeholder="Engineer 1"></div>
+        <div class="field">
+          <label for="dvRole">Role</label>
+          <select id="dvRole">
+            <option value="ADMIN">ADMIN (Full Access)</option>
+            <option value="USER">USER (Hide Settings)</option>
+          </select>
+        </div>
+        <div class="field" style="justify-content:center;">
+          <label class="chk-inline" for="dvBlocked" style="margin-top:16px;">
+            <input type="checkbox" id="dvBlocked"> Suspend Access (Comment #)
+          </label>
+        </div>
+      </div>
+      <button type="button" class="btn btn-sky btn-full" id="btnSaveDev">💾 Save Device to List</button>
+    </div>
+  </div>
+
+  <!-- MODAL: CUSTOM CONFIRM / ALERT DIALOG -->
+  <div class="modal-bg" id="mdlConfirm" role="alertdialog" aria-modal="true" aria-labelledby="cfTitle" style="z-index:140;">
+    <div class="modal-sheet" style="max-width:440px;">
+      <div class="modal-hdr">
+        <div class="modal-title" id="cfTitle">Confirm</div>
+      </div>
+      <div id="cfMessage" style="font-size:13.5px; line-height:1.6; margin-bottom:16px; white-space:pre-line;"></div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-sky" id="cfOk" style="flex:1;">OK</button>
+        <button type="button" class="btn" id="cfCancel" style="flex:1;" hidden>Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOADING OVERLAY -->
+  <div class="loading-ov" id="loadingOverlay" aria-hidden="true">
+    <div class="loading-box">
+      <div class="spinner" aria-hidden="true"></div>
+      <div id="loadingText" style="font-weight:800; font-size:13.5px;">Processing...</div>
+      <div id="loadingSub" class="muted" style="margin-top:4px;"></div>
+    </div>
+  </div>
+
+  <!-- TOAST WITH OPTIONAL UNDO -->
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span class="toast-msg" id="toastMsg"></span>
+    <button type="button" class="toast-undo" id="toastUndoBtn" hidden>Undo</button>
+  </div>
+
+</body>
+</html>
