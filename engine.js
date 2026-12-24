@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.3 — Pure Core Engine (Zero DOM Dependencies)
+// kama Mobile APP v1.0.15 — Pure Core Engine (Zero DOM Dependencies)
 // ============================================================================
 import {
   APP_VERSION,
@@ -1678,11 +1678,88 @@ export function parseTableRows(aoa, defs, dbIndex) {
   return parsePastedOrderText(text, defs, dbIndex);
 }
 
+function isVerticalCatalogDesc(txt) {
+  return /\b(?:cable\s*tray|tray|trunk|duct|cover|elbow|tee|cross|reducer|c-?channel|channel|threaded\s*rod|acmon|ladder)\b/i.test(txt);
+}
+
+function tryParseVerticalPastedTable(rawLines, defs, dbIndex) {
+  if (!rawLines || rawLines.length < 4) return [];
+  if (rawLines.some(l => l.includes('\t'))) return [];
+  const isHdrToken = t => /^(?:sn|s\/n|item\s*description|description|width|height|thickness|unit|qty|quantity|unit\s*price|total\s*price|mm|cm|egp|egp\s*\/\s*unit)$/i.test(t);
+  const hdrCount = rawLines.filter(isHdrToken).length;
+  if (hdrCount < 3) return [];
+
+  const isUnitTok = s => /^(?:pcs?|ea|nos?|set|m|mt|m\.t|kg|roll|box)$/i.test(s);
+  const isDescLine = s => /[A-Za-z\u0600-\u06FF]{3,}/.test(s) && !isUnitTok(s) && !isHdrToken(s);
+
+  const blocks = [];
+  let cur = null;
+  let i = 0;
+  while (i < rawLines.length) {
+    const ln = rawLines[i];
+    if (isHdrToken(ln)) { i++; continue; }
+    const norm = normalizeDigits(ln);
+    const next1 = rawLines[i + 1] ? normalizeDigits(rawLines[i + 1]) : '';
+
+    if (/^\d{1,3}$/.test(norm) && next1 && isDescLine(next1)) {
+      if (cur) blocks.push(cur);
+      cur = { sn: norm, desc: rawLines[i + 1], dims: [], unit: '', qty: '' };
+      i += 2;
+      continue;
+    }
+
+    if (cur) {
+      if (isUnitTok(norm) && !cur.unit) {
+        cur.unit = norm.toUpperCase();
+      } else if (/^\d+(?:[.,]\d+)?$/.test(norm)) {
+        const n = parseNum(norm);
+        if (cur.unit && !cur.qty && n > 0 && n <= 100000) {
+          cur.qty = norm;
+        } else if (!cur.unit && cur.dims.length < 3 && n > 0 && n <= 6000) {
+          cur.dims.push(n);
+        } else if (!cur.qty && n > 0 && n <= 100000) {
+          cur.qty = norm;
+        }
+      } else if (isDescLine(norm)) {
+        if (cur.dims.length === 0 && !cur.unit) {
+          cur.desc += ' ' + ln;
+        } else {
+          blocks.push(cur);
+          cur = { sn: String(blocks.length + 1), desc: ln, dims: [], unit: '', qty: '' };
+        }
+      }
+    } else if (isDescLine(norm) && isVerticalCatalogDesc(norm)) {
+      cur = { sn: String(blocks.length + 1), desc: ln, dims: [], unit: '', qty: '' };
+    }
+    i++;
+  }
+  if (cur) blocks.push(cur);
+
+  const out = [];
+  let lineNo = 0;
+  for (const b of blocks) {
+    if (!b.desc || isHeaderNoise(b.desc)) continue;
+    const cw = b.dims[0] || 0;
+    const ch = b.dims[1] || 0;
+    const ct = b.dims[2] || 0;
+    const qtyFull = (b.qty && b.unit) ? `${b.qty} ${b.unit}` : (b.qty || b.unit || '');
+    lineNo++;
+    const prow = parseSingleOrderLine(lineNo, b.desc, qtyFull, { colW: cw, colH: ch, colTH: ct }, defs);
+    prow.PoSn = b.sn || String(lineNo);
+    matchRowAgainstDb(prow, dbIndex, defs.CovMode, defs.CovTH);
+    out.push(prow);
+  }
+  return out;
+}
+
 export function parsePastedOrderText(pastedText, defs, dbIndex) {
   const result = [];
   if (!pastedText || !pastedText.trim()) return result;
   const unwrapped = unwrapQuotedMultiline(String(pastedText).replace(/^\uFEFF/, ''));
-  const rawLines = unwrapped.split(/\r?\n/).filter(l => l.trim());
+  const rawLines = unwrapped.split(/\r?\n/).map(l => l.replace(/\u00A0/g, ' ').trim()).filter(Boolean);
+
+  const verticalRows = tryParseVerticalPastedTable(rawLines, defs, dbIndex);
+  if (verticalRows.length > 0) return verticalRows;
 
   const aoa = rawLines.map(l => l.includes('\t') ? l.split('\t') : [l]);
   let activeMap = null;

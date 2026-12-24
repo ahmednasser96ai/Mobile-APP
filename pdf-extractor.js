@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.14 — Enhanced PDF & Image OCR Extractor
+// KAMA CAD & ERP MOBILE PRO v1.0.15 — Enhanced PDF & Image OCR Extractor
 // ============================================================================
 import { parseNum, normalizeDigits, tryDetectOrderHeader, isHeaderNoise, isFooterBoundary } from './engine.js';
 import { ensurePdfJs, ensureTesseract } from './vendor-loader.js';
@@ -314,15 +314,20 @@ export async function extractTextFromImageFile(file, onStatus) {
   return await runOcrOnCanvas(canvas, onStatus);
 }
 
-async function ocrPdfPages(pdf, onProgress) {
+async function ocrPdfPages(pdf, onProgress, pageNumbers = null) {
   const texts = [];
   const lowConfLines = [];
   const confList = [];
+  const stillFailed = [];
   const scale = 2.2;
+  const targetPages = Array.isArray(pageNumbers) && pageNumbers.length > 0
+    ? pageNumbers
+    : Array.from({ length: pdf.numPages }, (_, i) => i + 1);
 
-  for (let p = 1; p <= pdf.numPages; p++) {
+  for (let idx = 0; idx < targetPages.length; idx++) {
+    const p = targetPages[idx];
     if (typeof onProgress === 'function') {
-      onProgress(`OCR page ${p} of ${pdf.numPages}...`);
+      onProgress(`OCR page ${p} (${idx + 1}/${targetPages.length})...`);
     }
     try {
       const page = await pdf.getPage(p);
@@ -338,15 +343,16 @@ async function ocrPdfPages(pdf, onProgress) {
       if (res.text) texts.push(res.text);
       if (typeof res.avgConfidence === 'number') confList.push(res.avgConfidence);
       if (res.lowConfLines.length) lowConfLines.push(...res.lowConfLines);
+      if (!res.text) stillFailed.push(p);
     } catch {
-      // Skip failing page and continue remaining pages
+      stillFailed.push(p);
     }
   }
 
   const avgConfidence = confList.length > 0
     ? Math.round(confList.reduce((a, b) => a + b, 0) / confList.length)
     : null;
-  return { text: texts.join('\n').trim(), avgConfidence, lowConfLines };
+  return { text: texts.join('\n').trim(), avgConfidence, lowConfLines, stillFailed };
 }
 
 export async function extractPdfToTableRows(arrayBuffer, onProgress) {
@@ -528,13 +534,30 @@ export async function extractPdfToTableRows(arrayBuffer, onProgress) {
       return {
         rows: allRows,
         ocrText: ocrRes.text,
+        extraOcrText: '',
         usedOcr: Boolean(ocrRes.text),
         avgConfidence: ocrRes.avgConfidence,
-        lowConfLines: ocrRes.lowConfLines
+        lowConfLines: ocrRes.lowConfLines,
+        missedPages: ocrRes.stillFailed || []
       };
     }
 
-    return { rows: allRows, ocrText: rawTextLines.join('\n'), usedOcr: false, avgConfidence: null, lowConfLines: [], missedPages };
+    if (missedPages.length > 0) {
+      const ocrRes = await ocrPdfPages(pdf, statusMsg => {
+        if (typeof onProgress === 'function') onProgress(statusMsg, 0, true);
+      }, missedPages);
+      return {
+        rows: allRows,
+        ocrText: rawTextLines.join('\n'),
+        extraOcrText: ocrRes.text,
+        usedOcr: Boolean(ocrRes.text),
+        avgConfidence: ocrRes.avgConfidence,
+        lowConfLines: ocrRes.lowConfLines,
+        missedPages: ocrRes.stillFailed || []
+      };
+    }
+
+    return { rows: allRows, ocrText: rawTextLines.join('\n'), extraOcrText: '', usedOcr: false, avgConfidence: null, lowConfLines: [], missedPages: [] };
   } finally {
     try { await pdf.destroy(); } catch {}
   }

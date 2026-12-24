@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.14 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v1.0.15 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -432,6 +432,40 @@ function getCardStatusClass(st) {
   return 'st-non';
 }
 
+function renderOrderTotalsBar() {
+  const totBar = $('poTotalsBar');
+  if (!totBar) return;
+  const rows = STATE.poRows;
+  if (!rows || rows.length === 0) {
+    totBar.hidden = true;
+    return;
+  }
+  const tot = estimateOrderTotals(rows);
+  const prTot = computeOrderPricingTotals(rows);
+  if (tot.calcCount === 0 && prTot.pricedCount === 0) {
+    totBar.hidden = true;
+    return;
+  }
+  const wtDisplay = tot.totalWtKg >= 1000
+    ? `${tot.totalWtKg.toFixed(1)} kg (${(tot.totalWtKg / 1000).toFixed(2)} t)`
+    : `${tot.totalWtKg.toFixed(1)} kg`;
+  const priceHtml = prTot.pricedCount > 0
+    ? `<span class="po-tot-price">💰 Subtotal: ${prTot.totalEgp.toFixed(2)} EGP • Total (+14% VAT): ${prTot.grandTotalEgp.toFixed(2)} EGP</span>`
+    : '';
+  const wtHtml = tot.calcCount > 0
+    ? `<span class="po-tot-pill">⚖️ Net Wt: <b>${escHtml(wtDisplay)}</b></span>
+       <span class="po-tot-pill">🎨 Paint Area: <b>${tot.totalAreaM2.toFixed(1)} m²</b></span>`
+    : '';
+  totBar.hidden = false;
+  totBar.innerHTML = `
+    <div class="po-tot-metrics">
+      ${wtHtml}
+      ${priceHtml}
+    </div>
+    <span class="muted">${tot.calcCount > 0 ? `Est. across ${tot.calcCount}/${rows.length} CAD item(s)` : `${prTot.pricedCount} priced item(s)`}</span>
+  `;
+}
+
 function syncPoDataChanged(resetLimit = false) {
   const rows = STATE.poRows;
   const aud = runOrderAudit(rows);
@@ -471,34 +505,7 @@ function syncPoDataChanged(resetLimit = false) {
     ab.hidden = true;
   }
 
-  const totBar = $('poTotalsBar');
-  if (totBar) {
-    if (hasRows) {
-      const tot = estimateOrderTotals(rows);
-      if (tot.calcCount > 0) {
-        const wtDisplay = tot.totalWtKg >= 1000
-          ? `${tot.totalWtKg.toFixed(1)} kg (${(tot.totalWtKg / 1000).toFixed(2)} t)`
-          : `${tot.totalWtKg.toFixed(1)} kg`;
-        totBar.hidden = false;
-        const prTot = computeOrderPricingTotals(rows);
-        const priceHtml = prTot.pricedCount > 0
-          ? `<span class="po-tot-price">💰 Subtotal: ${prTot.totalEgp.toFixed(2)} EGP • Total (+14% VAT): ${prTot.grandTotalEgp.toFixed(2)} EGP</span>`
-          : '';
-        totBar.innerHTML = `
-          <div class="po-tot-metrics">
-            <span class="po-tot-pill">⚖️ Net Wt: <b>${escHtml(wtDisplay)}</b></span>
-            <span class="po-tot-pill">🎨 Paint Area: <b>${tot.totalAreaM2.toFixed(1)} m²</b></span>
-            ${priceHtml}
-          </div>
-          <span class="muted">Est. across ${tot.calcCount}/${rows.length} item(s)</span>
-        `;
-      } else {
-        totBar.hidden = true;
-      }
-    } else {
-      totBar.hidden = true;
-    }
-  }
+  renderOrderTotalsBar();
 
   renderPoListOnly();
 }
@@ -1137,104 +1144,137 @@ function tagLowConfidenceOcrRows(rows, lowConfLines, avgConfidence) {
 }
 
 async function handlePoPdfUpload(e) {
-  const f = e.target.files[0];
+  const files = Array.from(e.target.files || []);
   e.target.value = '';
-  if (!f) return;
+  if (files.length === 0) return;
 
-  const baseName = f.name.replace(/\.[^.]+$/, '');
-  const isImage = /^image\//i.test(f.type || '') || /\.(png|jpe?g|webp|bmp|gif)$/i.test(f.name || '');
+  const defs = getDefs();
+  const combinedRows = [];
+  const allFallbackText = [];
+  const allMissedPages = [];
+  const confList = [];
+  let totalFlagged = 0;
+  let anyOcr = false;
 
-  if (isImage) {
-    setLoading(true, 'Enhancing & reading image (OCR)...', f.name);
-    try {
-      const ocrRes = await extractTextFromImageFile(f, status => {
-        $('loadingSub').textContent = `${f.name} — ${status}`;
-      });
-      const ocrText = ocrRes && ocrRes.text ? ocrRes.text : '';
-      const avgConf = ocrRes ? ocrRes.avgConfidence : null;
-      const lowLines = ocrRes ? ocrRes.lowConfLines : [];
-      setLoading(false);
+  const isMulti = files.length > 1;
+  const firstBase = files[0].name.replace(/\.[^.]+$/, '');
+  const sourceLabel = isMulti ? `${firstBase} (+${files.length - 1})` : firstBase;
 
-      const defs = getDefs();
-      const rows = ocrText ? parsePastedOrderText(ocrText, defs, STATE.dbIndex) : [];
-      if (rows.length > 0) {
-        const flagged = tagLowConfidenceOcrRows(rows, lowLines, avgConf);
-        await autoArchiveCurrentOrder();
-        pushUndoSnapshot('OCR Image Import');
-        STATE.poRows = rows;
-        STATE.poSourceName = baseName;
-        STATE.poFilter = 'ALL';
-        syncPoDataChanged(true);
-        saveOrderToHistory(STATE.poSourceName, rows).catch(onStorageError);
-        const confNote = typeof avgConf === 'number' ? ` • OCR ${avgConf}%` : '';
-        const flagNote = flagged > 0 ? ` (${flagged} check)` : '';
-        showToast(`Extracted ${rows.length} item(s)${confNote}${flagNote} ✓`);
-        return;
-      }
-      $('pasteName').value = baseName;
-      $('pasteBox').value = ocrText || '';
-      openModal('mdlPaste');
-      showToast(ocrText ? 'Review OCR text & tap Parse' : 'No readable text in image — type/paste items');
-    } catch {
-      setLoading(false);
-      $('pasteName').value = baseName;
-      $('pasteBox').value = '';
-      openModal('mdlPaste');
-      showToast('OCR unavailable offline yet — connect once to cache OCR');
-    } finally {
-      setLoading(false);
-    }
-    return;
-  }
-
-  setLoading(true, 'Extracting PDF...', f.name);
+  setLoading(true, isMulti ? `Processing ${files.length} files...` : 'Reading file...', files[0].name);
   try {
-    const buf = await f.arrayBuffer();
-    const res = await extractPdfToTableRows(buf, (a, b, isOcrStatus) => {
-      if (isOcrStatus) {
-        $('loadingText').textContent = 'Running Enhanced OCR on PDF...';
-        $('loadingSub').textContent = `${f.name} — ${a}`;
-      } else {
-        $('loadingSub').textContent = `${f.name} — Page ${a} of ${b}`;
+    for (let fi = 0; fi < files.length; fi++) {
+      const f = files[fi];
+      const prefix = isMulti ? `[${fi + 1}/${files.length}] ${f.name}` : f.name;
+      const isImage = /^image\//i.test(f.type || '') || /\.(png|jpe?g|webp|bmp|gif)$/i.test(f.name || '');
+
+      if (isImage) {
+        $('loadingText').textContent = 'Enhancing & reading image (OCR)...';
+        $('loadingSub').textContent = prefix;
+        try {
+          const ocrRes = await extractTextFromImageFile(f, status => {
+            $('loadingSub').textContent = `${prefix} — ${status}`;
+          });
+          const ocrText = ocrRes && ocrRes.text ? ocrRes.text : '';
+          const avgConf = ocrRes ? ocrRes.avgConfidence : null;
+          const lowLines = ocrRes ? ocrRes.lowConfLines : [];
+          if (typeof avgConf === 'number') confList.push(avgConf);
+          if (ocrText) anyOcr = true;
+
+          const rows = ocrText ? parsePastedOrderText(ocrText, defs, STATE.dbIndex) : [];
+          if (rows.length > 0) {
+            totalFlagged += tagLowConfidenceOcrRows(rows, lowLines, avgConf);
+            combinedRows.push(...rows);
+          } else if (ocrText) {
+            allFallbackText.push(ocrText);
+          }
+        } catch {
+          // Continue remaining files in batch
+        }
+        continue;
       }
-    });
 
-    const aoa = Array.isArray(res) ? res : (res.rows || []);
-    const ocrText = (!Array.isArray(res) && res.ocrText) ? res.ocrText : '';
-    const usedOcr = Boolean(!Array.isArray(res) && res.usedOcr);
-    const avgConf = (!Array.isArray(res) && typeof res.avgConfidence === 'number') ? res.avgConfidence : null;
-    const lowLines = (!Array.isArray(res) && Array.isArray(res.lowConfLines)) ? res.lowConfLines : [];
+      $('loadingText').textContent = 'Extracting PDF...';
+      $('loadingSub').textContent = prefix;
+      try {
+        const buf = await f.arrayBuffer();
+        const res = await extractPdfToTableRows(buf, (a, b, isOcrStatus) => {
+          if (isOcrStatus) {
+            $('loadingText').textContent = 'Running Enhanced OCR on PDF...';
+            $('loadingSub').textContent = `${prefix} — ${a}`;
+          } else {
+            $('loadingSub').textContent = `${prefix} — Page ${a} of ${b}`;
+          }
+        });
 
-    const defs = getDefs();
-    let rows = aoa.length > 0 ? parseTableRows(aoa, defs, STATE.dbIndex) : [];
-    if (rows.length === 0 && ocrText) {
-      rows = parsePastedOrderText(ocrText, defs, STATE.dbIndex);
+        const aoa = Array.isArray(res) ? res : (res.rows || []);
+        const ocrText = (!Array.isArray(res) && res.ocrText) ? res.ocrText : '';
+        const extraOcrText = (!Array.isArray(res) && res.extraOcrText) ? res.extraOcrText : '';
+        const usedOcr = Boolean(!Array.isArray(res) && res.usedOcr);
+        const avgConf = (!Array.isArray(res) && typeof res.avgConfidence === 'number') ? res.avgConfidence : null;
+        const lowLines = (!Array.isArray(res) && Array.isArray(res.lowConfLines)) ? res.lowConfLines : [];
+        const missed = (!Array.isArray(res) && Array.isArray(res.missedPages)) ? res.missedPages : [];
+
+        if (usedOcr) anyOcr = true;
+        if (typeof avgConf === 'number') confList.push(avgConf);
+        if (missed.length) allMissedPages.push(...missed.map(p => isMulti ? `${f.name} p.${p}` : String(p)));
+
+        let rows = aoa.length > 0 ? parseTableRows(aoa, defs, STATE.dbIndex) : [];
+        if (rows.length === 0 && ocrText) {
+          rows = parsePastedOrderText(ocrText, defs, STATE.dbIndex);
+          if (usedOcr && rows.length > 0) {
+            totalFlagged += tagLowConfidenceOcrRows(rows, lowLines, avgConf);
+          }
+        } else if (extraOcrText) {
+          const extraRows = parsePastedOrderText(extraOcrText, defs, STATE.dbIndex);
+          if (extraRows.length > 0) {
+            totalFlagged += tagLowConfidenceOcrRows(extraRows, lowLines, avgConf);
+            rows.push(...extraRows);
+          }
+        }
+
+        if (rows.length > 0) {
+          combinedRows.push(...rows);
+        } else if (ocrText) {
+          allFallbackText.push(ocrText);
+        }
+      } catch {
+        // Continue remaining files in batch
+      }
     }
+
     setLoading(false);
 
-    if (rows.length > 0) {
-      const flagged = usedOcr ? tagLowConfidenceOcrRows(rows, lowLines, avgConf) : 0;
+    if (combinedRows.length > 0) {
+      combinedRows.forEach((r, idx) => {
+        r.LineNo = idx + 1;
+        if (isMulti && !r.PoSn) r.PoSn = String(idx + 1);
+      });
       await autoArchiveCurrentOrder();
-        pushUndoSnapshot(usedOcr ? 'OCR PDF Import' : 'Load PDF File');
-      STATE.poRows = rows;
-      STATE.poSourceName = baseName;
+      pushUndoSnapshot(anyOcr ? 'OCR Import' : (isMulti ? 'Batch Import' : 'Load PDF File'));
+      STATE.poRows = combinedRows;
+      STATE.poSourceName = sourceLabel;
       STATE.poFilter = 'ALL';
       syncPoDataChanged(true);
-      saveOrderToHistory(STATE.poSourceName, rows).catch(onStorageError);
-      const confNote = usedOcr && typeof avgConf === 'number' ? ` • OCR ${avgConf}%` : '';
-      const flagNote = flagged > 0 ? ` (${flagged} check)` : '';
-      showToast(`Extracted ${rows.length} item(s) from PDF${confNote}${flagNote} ✓`);
-      if (res.missedPages && res.missedPages.length) await appAlert(`Pages not read: ${res.missedPages.join(', ')} (scanned or damaged). Check these pages and add their items.`, 'Check the PDF');
+      saveOrderToHistory(STATE.poSourceName, combinedRows).catch(onStorageError);
+      const overallConf = confList.length > 0
+        ? Math.round(confList.reduce((a, b) => a + b, 0) / confList.length)
+        : null;
+      const confNote = anyOcr && typeof overallConf === 'number' ? ` • OCR ${overallConf}%` : '';
+      const flagNote = totalFlagged > 0 ? ` (${totalFlagged} check)` : '';
+      showToast(`Extracted ${combinedRows.length} item(s)${confNote}${flagNote} ✓`);
+      if (allMissedPages.length > 0) {
+        await appAlert(`Pages still unreadable after OCR: ${allMissedPages.join(', ')}. Please review and add any missing items.`, 'Check PDF');
+      }
       return;
     }
 
-    $('pasteName').value = baseName;
-    $('pasteBox').value = ocrText || '';
+    $('pasteName').value = sourceLabel;
+    $('pasteBox').value = allFallbackText.join('\n\n');
     openModal('mdlPaste');
-    showToast(ocrText ? 'Review extracted text & tap Parse' : 'Opened Paste / Text');
+    showToast(allFallbackText.length ? 'Review extracted text & tap Parse' : 'Opened Paste / Text');
   } catch {
     setLoading(false);
-    $('pasteName').value = baseName;
+    $('pasteName').value = sourceLabel;
     $('pasteBox').value = '';
     openModal('mdlPaste');
     showToast('Opened Paste / Text fallback');
@@ -1242,7 +1282,6 @@ async function handlePoPdfUpload(e) {
     setLoading(false);
   }
 }
-
 
 async function runPasteOrder() {
   const txt = $('pasteBox').value;
@@ -2222,6 +2261,9 @@ function bindEvents() {
     const pr = computeRowPricing(r);
     const totEl = card ? card.querySelector(`[data-line-total="${idx}"]`) : null;
     if (totEl) totEl.textContent = `= ${pr.lineTotal.toFixed(2)} EGP`;
+    const qtyBadge = card ? card.querySelector('[data-action="edit-qty"]') : null;
+    if (qtyBadge) qtyBadge.textContent = r.QtyText || '';
+    renderOrderTotalsBar();
     schedulePersistPo();
   };
 
@@ -2240,7 +2282,6 @@ function bindEvents() {
       }
     } else if (e.target.dataset.priceAction) {
       updateRowPriceFromInput(e.target);
-      syncPoDataChanged(false);
     }
   });
 
