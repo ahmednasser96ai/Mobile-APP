@@ -1,4 +1,4 @@
-kama mobile APP (Construction Sector) v1.0.12 — Deployment & Usage Guide
+kama mobile APP (Construction Sector) v1.0.13 — Deployment & Usage Guide
 =====================================================
 
 1. Deploying / Updating on GitHub Pages:

@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.12 — Enhanced PDF & Image OCR Extractor
+// KAMA CAD & ERP MOBILE PRO v1.0.13 — Enhanced PDF & Image OCR Extractor
 // ============================================================================
 import { parseNum, normalizeDigits, tryDetectOrderHeader, isHeaderNoise, isFooterBoundary } from './engine.js';
 import { ensurePdfJs, ensureTesseract } from './vendor-loader.js';

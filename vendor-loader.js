@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.12 — Lazy Vendor Script Loader
+// KAMA CAD & ERP MOBILE PRO v1.0.13 — Lazy Vendor Script Loader
 // ============================================================================
 
 const _inflight = new Map();
@@ -24,7 +24,7 @@ function loadScriptOnce(src) {
 
 export async function ensureXlsx() {
   if (window.XLSX) return window.XLSX;
-  await loadScriptOnce('./vendor/xlsx.full.min.js');
+  await loadScriptOnce('./xlsx.full.min.js');
   if (!window.XLSX) {
     throw new Error('Excel library (SheetJS) is unavailable. Make sure the vendor/ folder is deployed alongside the app.');
   }
@@ -33,12 +33,12 @@ export async function ensureXlsx() {
 
 export async function ensurePdfJs() {
   if (!window.pdfjsLib) {
-    await loadScriptOnce('./vendor/pdf.min.js');
+    await loadScriptOnce('./pdf.min.js');
   }
   if (!window.pdfjsLib) {
     throw new Error('PDF.js library is unavailable. Make sure the vendor/ folder is deployed alongside the app.');
   }
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.js', window.location.href).href;
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./pdf.worker.min.js', window.location.href).href;
   return window.pdfjsLib;
 }
 

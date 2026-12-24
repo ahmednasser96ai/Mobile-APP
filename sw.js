@@ -1,17 +1,17 @@
-const CACHE_NAME = 'kama-cad-mobile-v1-0-12';
+const CACHE_NAME = 'kama-cad-mobile-v1-0-13';
 
 const CRITICAL_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './manifest.json',
-  './js/catalog.js',
-  './js/engine.js',
-  './js/storage.js',
-  './js/vendor-loader.js',
-  './js/pdf-extractor.js',
-  './js/ui-dialogs.js',
-  './js/app.js'
+  './catalog.js',
+  './engine.js',
+  './storage.js',
+  './vendor-loader.js',
+  './pdf-extractor.js',
+  './ui-dialogs.js',
+  './app.js'
 ];
 
 const OPTIONAL_ASSETS = [
@@ -20,9 +20,9 @@ const OPTIONAL_ASSETS = [
   './icon-512.png',
   './icon-maskable-192.png',
   './icon-maskable-512.png',
-  './vendor/xlsx.full.min.js',
-  './vendor/pdf.min.js',
-  './vendor/pdf.worker.min.js'
+  './xlsx.full.min.js',
+  './pdf.min.js',
+  './pdf.worker.min.js'
 ];
 
 async function cacheUrl(cache, url) {
