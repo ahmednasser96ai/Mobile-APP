@@ -1457,7 +1457,7 @@ export function matchRowAgainstDb(row, dbOrIndex, coverMode, defCovTh) {
     row.Status = 'GEN CAD';
     row.GenAction = k.endsWith('_COV') ? 'COVER' : 'BODY';
     row.Selected = true;
-    row.MatchNote = `Not in DB -> Ready to Generate ${k}`;
+    row.MatchNote = `Not in DB (${k})`;
   }
   finishAudit();
 }
@@ -2113,7 +2113,7 @@ export function buildWhatsAppSummary(rows, sourceName) {
   const nonCad = safeRows.filter(r => r.Status === 'NON-CAD');
 
   let txt = `*kama Mobile APP (Construction Sector) — ${sourceName || 'Order'}*\n`;
-  txt += `Total: ${safeRows.length} | Matched: ${matched.length} | Missing CAD: ${missing.length} | Review: ${review.length} | Non-CAD: ${nonCad.length}\n\n`;
+  txt += `Total: ${safeRows.length} | Matched: ${matched.length} | No SAP Code: ${missing.length} | Review: ${review.length} | Non-CAD: ${nonCad.length}\n\n`;
 
   if (matched.length) {
     txt += `*✅ SAP Codes Ready:*\n`;
@@ -2126,17 +2126,17 @@ export function buildWhatsAppSummary(rows, sourceName) {
     if (matched.length > 35) txt += `... and ${matched.length - 35} more matched item(s) (see Excel report).\n`;
   }
   if (missing.length) {
-    txt += `\n*🛠️ Missing (New CAD Needed):*\n`;
+    txt += `\n*🛠️ Items Without SAP Code:*\n`;
     missing.slice(0, 30).forEach(r => {
       const extra = r.SapMain ? ` [Body OK: ${r.SapMain}]` : (r.SapCover ? ` [Cov OK: ${r.SapCover}]` : '');
-      txt += `- #${r.PoSn || r.LineNo}: ${r.Status} ${r.CadType} W${fmtNum(r.W1)}${r.W2 > 0 ? '-' + fmtNum(r.W2) : ''} H${fmtNum(r.H)} TH${fmtNum(r.TH)} (${r.Finish})${extra}\n`;
+      txt += `- #${r.PoSn || r.LineNo}: ${statusLabel(r.Status)} ${r.CadType} W${fmtNum(r.W1)}${r.W2 > 0 ? '-' + fmtNum(r.W2) : ''} H${fmtNum(r.H)} TH${fmtNum(r.TH)} (${r.Finish})${extra}\n`;
     });
     if (missing.length > 30) txt += `... and ${missing.length - 30} more missing item(s) (see Excel report).\n`;
   }
   if (review.length) {
     txt += `\n*⚠️ Needs Review:*\n`;
     review.slice(0, 30).forEach(r => {
-      txt += `- #${r.PoSn || r.LineNo}: ${r.Status} (${r.AuditFlags || r.MatchNote})\n`;
+      txt += `- #${r.PoSn || r.LineNo}: ${statusLabel(r.Status)} (${r.AuditFlags || r.MatchNote})\n`;
     });
     if (review.length > 30) txt += `... and ${review.length - 30} more item(s) requiring review.\n`;
   }
@@ -2301,4 +2301,10 @@ export function escapeCsvCell(v) {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
   if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
+}
+
+// Phone wording for the internal GEN * states (no drawing generation on mobile)
+export function statusLabel(s) {
+  const map = { 'GEN CAD': 'NO CODE', 'GEN BOTH': 'NO CODE (BODY+COV)', 'GEN BODY': 'NO BODY CODE', 'GEN COVER': 'NO COVER CODE' };
+  return map[s] || s || '';
 }

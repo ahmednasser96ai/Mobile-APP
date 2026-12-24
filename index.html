@@ -31,7 +31,7 @@
       <div class="brand-txt">
         <h1 class="brand-title">kama mobile APP</h1>
         <div class="brand-sector" style="font-size:11px;opacity:.85">Construction Sector</div>
-        <div class="brand-sub"><span>v1.0.13</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+        <div class="brand-sub"><span>v1.0.14</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       </div>
     </div>
     <div class="top-right">
@@ -90,10 +90,6 @@
         <div class="btn-row">
           <button type="button" class="btn btn-sm btn-teal" id="btnAddManual" style="flex:1;">➕ Add Item</button>
           <button type="button" class="btn btn-sm" id="btnOpenHistory" style="flex:1;">🕘 History</button>
-          <label class="btn btn-sm" style="flex:1;" for="inpPoJson">
-            📂 Load JSON
-            <input type="file" id="inpPoJson" accept=".json" class="sr-only">
-          </label>
           <button type="button" class="btn btn-sm btn-green" id="btnOpenExport" style="flex:1.15;" disabled>📤 Export / Share</button>
         </div>
       </div>
@@ -152,7 +148,7 @@
 
       <!-- NO DATABASE WARNING BANNER -->
       <div id="poNoDbBar" class="no-db-bar no-print" hidden>
-        <span>⚠️ No SAP Database loaded — all items are marked as missing CAD.</span>
+        <span>⚠️ No SAP Database loaded — all items are marked as having no SAP code.</span>
         <button type="button" class="btn btn-xs btn-sky" id="btnGoLoadDb">📥 Load Database</button>
       </div>
 
@@ -173,7 +169,7 @@
           <div class="kpi-val" id="kpiMatch">0</div>
         </button>
         <button type="button" class="kpi-card k-blue" data-flt="MISSING" aria-pressed="false">
-          <div class="kpi-lbl">Missing (GEN CAD)</div>
+          <div class="kpi-lbl">No SAP Code</div>
           <div class="kpi-val" id="kpiMiss">0</div>
         </button>
         <button type="button" class="kpi-card k-amber" data-flt="REVIEW" aria-pressed="false">
@@ -343,7 +339,7 @@
     <!-- ==================== TAB 3: FLAT PATTERN, WEIGHT & 40-CHAR SAP CALC ==================== -->
     <section id="tab-calc" class="tab-panel" role="tabpanel" aria-labelledby="navCalc">
       <div class="card">
-        <div class="card-title"><span>📐 Flat Pattern, Weight &amp; SAP Naming Calculator</span></div>
+        <div class="card-title"><span>🧮 Flat Pattern, Weight &amp; SAP Naming Calculator</span></div>
         <div class="form-grid">
           <div class="field">
             <label for="cType">Product (CAD Type)</label>
@@ -518,7 +514,7 @@
       <span class="ico" aria-hidden="true">🗄️</span><span>Database</span>
     </button>
     <button type="button" class="nav-btn" id="navCalc" role="tab" aria-selected="false" data-tab="calc">
-      <span class="ico" aria-hidden="true">📐</span><span>CAD Calc</span>
+      <span class="ico" aria-hidden="true">🧮</span><span>CAD Calc</span>
     </button>
     <button type="button" class="nav-btn" id="navAdmin" role="tab" aria-selected="false" data-tab="admin" hidden>
       <span class="ico" aria-hidden="true">🔐</span><span>Admin Gist</span>
@@ -533,13 +529,6 @@
         <button type="button" class="close-x" data-close-modal="mdlExport" aria-label="Close">✕</button>
       </div>
       <div class="export-list">
-        <button type="button" class="btn btn-sky export-opt" id="btnExpJson">
-          <span class="export-opt-main">
-            <span>💾 Save Desktop Order File (.json)</span>
-            <span class="export-opt-sub">Ready for direct import in KAMA Desktop via Load Order</span>
-          </span>
-          <span aria-hidden="true">→</span>
-        </button>
         <button type="button" class="btn btn-green export-opt" id="btnExpXlsx">
           <span class="export-opt-main">
             <span>📊 Export Excel Report (.xlsx)</span>

@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.13 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v1.0.14 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -33,6 +33,7 @@ import {
   getNextPoSn,
   runOrderAudit,
   parseTableRows,
+  statusLabel,
   parsePastedOrderText,
   calculateCadItem,
   estimateRowMetrics,
@@ -42,8 +43,6 @@ import {
   computeRowPricing,
   computeOrderPricingTotals,
   buildWhatsAppSummary,
-  stripForDesktopJson,
-  validateAndNormalizePoJson,
   generateSecurePassword,
   parseGistText,
   buildGistText,
@@ -455,7 +454,7 @@ function syncPoDataChanged(resetLimit = false) {
   $('lblPoSource').title = STATE.poSourceName || '';
 
   const hasRows = rows.length > 0;
-  ['btnOpenExport', 'btnExpXlsx', 'btnExpCsv', 'btnExpJson', 'btnShareWa', 'btnPrintPo'].forEach(id => {
+  ['btnOpenExport', 'btnExpXlsx', 'btnExpCsv', 'btnShareWa', 'btnPrintPo'].forEach(id => {
     if ($(id)) $(id).disabled = !hasRows;
   });
   $('poBulkBar').hidden = !hasRows;
@@ -491,7 +490,7 @@ function syncPoDataChanged(resetLimit = false) {
             <span class="po-tot-pill">🎨 Paint Area: <b>${tot.totalAreaM2.toFixed(1)} m²</b></span>
             ${priceHtml}
           </div>
-          <span class="muted">Est. across ${tot.calcCount}/${rows.length} CAD item(s)</span>
+          <span class="muted">Est. across ${tot.calcCount}/${rows.length} item(s)</span>
         `;
       } else {
         totBar.hidden = true;
@@ -529,7 +528,7 @@ function renderPoListOnly() {
       <b>Ready to Parse &amp; Match Orders on Mobile</b><br>
       1. Upload <span class="mono">Data Base.xlsx</span> once in the <b>Database</b> tab (saved offline).<br>
       2. Import an <b>Excel / CSV</b> or <b>PDF</b> order, paste order text, or add items manually.<br>
-      3. Review matches and export <span class="mono">.json</span> to open directly in KAMA Desktop via <b>Load Order</b>.
+      3. Review matches and export an Excel report or share the summary.
     </div>`;
     return;
   }
@@ -613,10 +612,9 @@ function renderPoListOnly() {
         <div class="po-left">
           <input type="checkbox" class="po-chk" data-action="toggle-sel" data-idx="${idx}" aria-label="Select item ${r.LineNo}" ${r.Selected ? 'checked' : ''} ${isBlk ? 'disabled' : ''}>
           <span class="sn-pill">#${r.LineNo}${r.PoSn ? ' (SN ' + escHtml(r.PoSn) + ')' : ''}</span>
-          <span class="st-badge ${getStatusBadgeClass(r.Status)}">${escHtml(r.Status)}</span>
+          <span class="st-badge ${getStatusBadgeClass(r.Status)}">${escHtml(statusLabel(r.Status))}</span>
         </div>
         <div class="po-card-actions no-print">
-          ${est ? `<button type="button" class="btn btn-xs" data-action="open-po-calc" data-idx="${idx}" title="Open in CAD Calculator">📐</button>` : ''}
           ${r.W1 > 0 && r.CadType !== 'HARDWARE' ? `<button type="button" class="btn btn-xs" data-action="open-po-db" data-idx="${idx}" title="Search closest match in Database">🔍</button>` : ''}
           <button type="button" class="btn btn-xs" data-action="edit-row" data-idx="${idx}">✏️ Edit</button>
         </div>
@@ -914,7 +912,7 @@ function buildExportRowsAoa() {
   const aoa = [headers];
   for (const r of STATE.poRows) {
     aoa.push([
-      r.LineNo, r.PoSn || '', r.Status || '', r.ClientDesc || '', r.QtyText || '',
+      r.LineNo, r.PoSn || '', statusLabel(r.Status), r.ClientDesc || '', r.QtyText || '',
       r.CadType || '', r.LineType || '', r.W1 || '', r.W2 || '', r.H || '', r.TH || '',
       r.R || '', r.Angle || '', r.WithCover ? `Yes (${fmtNum(r.CoverTH)})` : 'No',
       formatFinishDisplay(r.Finish), r.PoSap || '', r.SapMain || '', r.SapScope || '',
@@ -963,19 +961,6 @@ function exportPoCsv() {
   showToast('CSV exported ✓');
 }
 
-function exportPoJson() {
-  if (STATE.poRows.length === 0) return;
-  const cleanRows = stripForDesktopJson(STATE.poRows);
-  const blob = new Blob([JSON.stringify(cleanRows, null, 2)], { type: 'application/json;charset=utf-8' });
-  const a = document.createElement('a');
-  const d = new Date();
-  const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
-  a.href = URL.createObjectURL(blob);
-  a.download = `CAD_Order_${(STATE.poSourceName || stamp).replace(/[^\w\-]/g, '_')}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-  showToast('JSON saved for Desktop Load Order ✓');
-}
 
 async function copyAllMatchedSapCodes() {
   const codes = [...new Set(
@@ -1258,26 +1243,6 @@ async function handlePoPdfUpload(e) {
   }
 }
 
-async function handlePoJsonUpload(e) {
-  const f = e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
-  try {
-    const txt = await f.text();
-    const raw = JSON.parse(txt);
-    const { rows, skipped } = validateAndNormalizePoJson(raw);
-    await autoArchiveCurrentOrder();
-    pushUndoSnapshot('Load JSON File');
-    STATE.poSourceName = f.name.replace(/\.json$/i, '');
-    STATE.poRows = rows;
-    STATE.poFilter = 'ALL';
-    syncPoDataChanged(true);
-    const note = skipped > 0 ? ` (${skipped} invalid entries skipped)` : '';
-    showToast(`Loaded ${rows.length} item(s) from JSON${note} ✓`);
-  } catch (err) {
-    showToast('Could not read JSON file');
-  }
-}
 
 async function runPasteOrder() {
   const txt = $('pasteBox').value;
@@ -1465,7 +1430,6 @@ function renderDbSearch(changedKey = null) {
           <div class="btn-row">
             <button type="button" class="btn btn-xs btn-sky" data-action="copy" data-copy="${escHtml(m.SapCode)}">📋 Copy Code</button>
             <button type="button" class="btn btn-xs btn-teal" data-action="add-db-po" data-sap="${escHtml(m.SapCode)}">➕ Add to Order</button>
-            <button type="button" class="btn btn-xs" data-action="open-db-calc" data-sap="${escHtml(m.SapCode)}">📐 Calc</button>
           </div>
         </div>
         <div class="db-match-exact-code">Code: ${escHtml(m.SapCode)} &nbsp;|&nbsp; ${escHtml(m.Description)}</div>
@@ -1517,7 +1481,6 @@ function renderDbSearch(changedKey = null) {
         <button type="button" class="btn btn-xs btn-sky" data-action="copy" data-copy="${escHtml(d.SapCode)}">📋 Copy Code</button>
         <button type="button" class="btn btn-xs" data-action="copy" data-copy="${escHtml(d.SapCode + ' - ' + d.Description)}">📝 Copy Code &amp; Desc</button>
         <button type="button" class="btn btn-xs btn-teal" data-action="add-db-po" data-sap="${escHtml(d.SapCode)}">➕ Add to Order</button>
-        <button type="button" class="btn btn-xs" data-action="open-db-calc" data-sap="${escHtml(d.SapCode)}">📐 Calc</button>
       </div>
     </div>`;
   }).join('');
@@ -1790,7 +1753,7 @@ function addCalcItemToOrder() {
   STATE.poRows.push(row);
   if (!STATE.poSourceName) STATE.poSourceName = 'Calc_Order_' + new Date().toISOString().slice(0, 10);
   syncPoDataChanged(false);
-  showToast(`Added to Order (${row.Status}${row.SapMain ? ': ' + row.SapMain : ''}) ✓`, { onUndo: performUndo });
+  showToast(`Added to Order (${statusLabel(row.Status)}${row.SapMain ? ': ' + row.SapMain : ''}) ✓`, { onUndo: performUndo });
 }
 
 function searchCalcInDb() {
@@ -2106,7 +2069,6 @@ function bindEvents() {
   $('inpDbFile').addEventListener('change', handleDbUpload);
   $('inpPoExcel').addEventListener('change', handlePoExcelUpload);
   $('inpPoPdf').addEventListener('change', handlePoPdfUpload);
-  $('inpPoJson').addEventListener('change', handlePoJsonUpload);
 
   // Tab 1 Buttons
   $('btnOpenPaste').addEventListener('click', () => {
@@ -2121,7 +2083,6 @@ function bindEvents() {
   });
   $('btnExpXlsx').addEventListener('click', () => { closeModal('mdlExport'); exportPoXlsx(); });
   $('btnExpCsv').addEventListener('click', () => { closeModal('mdlExport'); exportPoCsv(); });
-  $('btnExpJson').addEventListener('click', () => { closeModal('mdlExport'); exportPoJson(); });
   $('btnShareWa').addEventListener('click', () => { closeModal('mdlExport'); shareWhatsAppSummary(); });
   $('btnPrintPo').addEventListener('click', () => { closeModal('mdlExport'); setTimeout(() => window.print(), 120); });
   $('btnCopyAllSap').addEventListener('click', copyAllMatchedSapCodes);
@@ -2204,7 +2165,7 @@ function bindEvents() {
       }
     }
     syncPoDataChanged(false);
-    showToast('Selected missing CAD items');
+    showToast('Selected items without SAP code');
   });
   $('btnClearSel').addEventListener('click', () => {
     STATE.poRows.forEach(r => { r.Selected = false; });
