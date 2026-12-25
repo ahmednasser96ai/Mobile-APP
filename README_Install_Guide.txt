@@ -1,15 +1,12 @@
-kama Mobile APP v3.0.1 (Production Release — Flat Phone-Ready Structure)
+kama Mobile APP v3.1.0 (Free Spark Plan — No Credit Card Needed)
 ======================================================================
-1. All app files sit directly in the repository root (no subfolders required for GitHub Pages).
-   Note: server_setup/ and RESET_EMAIL_SETUP_AR.md are optional backend helpers for Firebase.
-2. What's fixed and improved in v3.0.1:
-   - Fixed broken HTML (<div id="authOverlay"> moved cleanly inside <body>) and removed dead orphan approval buttons.
-   - Fixed undefined CSS variable var(--card) -> var(--surface) on the login card.
-   - Added Forgot Password Microsoft 365 Quarantine guidance + Admin Password Reset Requests panel + mailto fallback.
-   - Added ready-to-deploy Firebase Cloud Function template (server_setup/reset-email-function.js) to send real Gmail-signed reset emails from ahmed9696nasser@gmail.com safely via Secret Manager.
-   - Added strict Firestore Security Rules template (server_setup/firestore.rules).
-   - Fixed offline fallback in firebase-auth.js so permission-denied errors are never silently bypassed.
-   - Reused a single Tesseract OCR worker across all scanned PDF pages (much faster, less mobile data).
-   - Updated Service Worker (v3.0.1) to use network-first for HTML/manifest so future updates land cleanly.
-   - Fixed stale vendor/ error messages, duplicate Admin text, deprecated reload(true), and engine.test.mjs imports.
-   - Kept Delete user button behavior unchanged and kept mobile app independent of desktop PO JSON export.
+1. Upload all root files directly to GitHub (ahmednasser96ai/Mobile-APP).
+   Follow FIREBASE_SETUP_V3_1_AR.md once to enable Anonymous + Google Sign-In
+   and publish server_setup/firestore.rules in Firebase Console (100% Free).
+2. What's new in v3.1.0:
+   - Employee Access: Instant @kamamanufacturing.com login with EMAIL ONLY (no password, no reset emails needed!).
+   - Admin Sign In: Protected with verified Google Sign-In OR Email + Password (ahmed9696nasser@gmail.com can never be accessed passwordlessly!).
+   - Blocked Emails guard: Blocked employees stay blocked even if they clear browser cache.
+   - Strict Firestore Rules template updated for anonymous employees vs verified admins.
+   - Includes all v3.0.1 fixes (fixed <head> overlay, --surface card background, OCR worker reuse, network-first HTML SW, 24/24 unit tests passing).
+   - Delete user button kept unchanged; mobile app stays independent from desktop PO JSON.

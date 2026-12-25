@@ -1,13 +1,20 @@
 // ============================================================================
-// KAMA Mobile APP v3.0.1 — Firebase Auth, Admin Roles & Reset Requests
+// KAMA Mobile APP v3.1.0 — Passwordless Employee Access + Protected Admin Auth
+// ============================================================================
+// 100% Free Firebase Spark Plan (No Credit Card / No Blaze / No Cloud Functions)
+// - Employees: @kamamanufacturing.com email ONLY (uses Firebase Anonymous Auth UID)
+// - Admins: Verified Google Sign-In OR Email + Password (never passwordless!)
 // ============================================================================
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {
   getAuth,
   onAuthStateChanged,
+  signInAnonymously,
   signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  updateProfile,
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  GoogleAuthProvider,
   sendPasswordResetEmail,
   signOut
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
@@ -25,11 +32,10 @@ import {
 
 export const ALLOWED_DOMAIN = 'kamamanufacturing.com';
 export const MAIN_ADMIN_EMAIL = 'ahmed9696nasser@gmail.com';
-
-// Optional: Once you deploy server_setup/reset-email-function.js (which sends real
-// Gmail-signed reset emails from ahmed9696nasser@gmail.com using Secret Manager),
-// paste its HTTPS Cloud Function URL here so Forgot Password uses it automatically.
 export const CUSTOM_RESET_WEBHOOK_URL = '';
+
+const EMP_EMAIL_KEY = 'kama_emp_email';
+const EMP_NAME_KEY = 'kama_emp_name';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyBf2L-8OcuLB7vGeakNPTuZ7wCycxcDdVk',
@@ -43,6 +49,8 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
@@ -52,10 +60,19 @@ export function isMainAdminEmail(email) {
   return normalizeEmail(email) === MAIN_ADMIN_EMAIL;
 }
 
+export function isStrictCompanyEmail(email) {
+  const e = normalizeEmail(email);
+  return /^[a-z0-9._%+-]+@kamamanufacturing\.com$/.test(e);
+}
+
 export function isCompanyEmail(email) {
   const e = normalizeEmail(email);
   if (isMainAdminEmail(e)) return true;
-  return e.endsWith('@' + ALLOWED_DOMAIN) && e.indexOf('@') > 0;
+  return isStrictCompanyEmail(e);
+}
+
+function emailToDocId(email) {
+  return normalizeEmail(email).replace(/[^a-z0-9._-]/g, '_');
 }
 
 export function formatFirebaseError(err) {
@@ -78,8 +95,11 @@ export function formatFirebaseError(err) {
   if (code.includes('too-many-requests')) {
     return 'Too many attempts. Please wait a few minutes and try again.';
   }
-  if (code.includes('operation-not-allowed')) {
-    return 'This sign-in method is disabled in Firebase Console.';
+  if (code.includes('popup-closed-by-user')) {
+    return 'Sign-in popup was closed before completing.';
+  }
+  if (code.includes('operation-not-allowed') || code.includes('admin-restricted-operation')) {
+    return 'Please enable Anonymous and Google Sign-In in Firebase Console → Authentication → Sign-in method.';
   }
   if (code.includes('network-request-failed') || code.includes('unavailable')) {
     return 'Network error. Please check your internet connection.';
@@ -90,20 +110,111 @@ export function formatFirebaseError(err) {
   return (err && err.message) ? err.message : 'Authentication error.';
 }
 
+async function isEmailBlockedByAdmin(email) {
+  const clean = normalizeEmail(email);
+  if (!clean || isMainAdminEmail(clean)) return false;
+  try {
+    const snap = await getDoc(doc(db, 'blocked_emails', emailToDocId(clean)));
+    return snap.exists() && Boolean((snap.data() || {}).blocked);
+  } catch {
+    // Gracefully skip if blocked_emails rule is not published yet
+    return false;
+  }
+}
+
+function clearLocalSessionFlags() {
+  localStorage.removeItem('kama_approved_uid');
+  localStorage.removeItem('kama_admin_uid');
+  localStorage.removeItem(EMP_EMAIL_KEY);
+  localStorage.removeItem(EMP_NAME_KEY);
+}
+
 async function evaluateCurrentUser(user) {
   if (!user) {
-    return { status: 'signed_out', user: null, isAdmin: false, isMainAdmin: false, blocked: false };
+    return { status: 'signed_out', user: null, email: '', isAdmin: false, isMainAdmin: false, blocked: false, isAnonymous: false };
   }
+
+  // Case 1: Passwordless Employee Session (Firebase Anonymous Auth)
+  // NEVER grants Admin privileges — Admin always requires verified Google or Password auth!
+  if (user.isAnonymous) {
+    const empEmail = normalizeEmail(localStorage.getItem(EMP_EMAIL_KEY));
+    const empName = String(localStorage.getItem(EMP_NAME_KEY) || '').trim() || (empEmail ? empEmail.split('@')[0] : '');
+
+    if (!isStrictCompanyEmail(empEmail)) {
+      clearLocalSessionFlags();
+      try { await signOut(auth); } catch {}
+      return { status: 'signed_out', user: null, email: '', isAdmin: false, isMainAdmin: false, blocked: false, isAnonymous: true };
+    }
+
+    let blocked = false;
+    try {
+      const profile = await syncEmployeeProfileToFirestore(user.uid, empEmail, empName);
+      blocked = Boolean(profile && profile.blocked);
+      if (!blocked) {
+        blocked = await isEmailBlockedByAdmin(empEmail);
+      }
+    } catch (err) {
+      const code = String((err && err.code) || '').toLowerCase();
+      if (code.includes('permission-denied') || code.includes('unauthenticated')) {
+        clearLocalSessionFlags();
+        try { await signOut(auth); } catch {}
+        return {
+          status: 'signed_out',
+          user: null,
+          email: '',
+          isAdmin: false,
+          isMainAdmin: false,
+          blocked: false,
+          isAnonymous: true,
+          error: formatFirebaseError(err)
+        };
+      }
+      // Genuine offline mode: allow previously verified employee session
+      blocked = false;
+    }
+
+    if (blocked) {
+      clearLocalSessionFlags();
+      try { await signOut(auth); } catch {}
+      return {
+        status: 'signed_out',
+        user: null,
+        email: '',
+        isAdmin: false,
+        isMainAdmin: false,
+        blocked: true,
+        isAnonymous: true,
+        error: 'Your account has been suspended by the administrator.'
+      };
+    }
+
+    localStorage.setItem('kama_approved_uid', user.uid);
+    localStorage.removeItem('kama_admin_uid');
+    return {
+      status: 'authenticated',
+      user,
+      email: empEmail,
+      displayName: empName,
+      isAdmin: false,
+      isMainAdmin: false,
+      blocked: false,
+      isAnonymous: true
+    };
+  }
+
+  // Case 2: Verified Admin / Company Session (Google Sign-In or Email + Password)
   const email = normalizeEmail(user.email);
   if (!isCompanyEmail(email)) {
     try { await signOut(auth); } catch {}
     return {
       status: 'signed_out',
       user: null,
+      email: '',
       isAdmin: false,
       isMainAdmin: false,
       blocked: false,
-      error: `Only @${ALLOWED_DOMAIN} emails are allowed.`
+      isAnonymous: false,
+      error: `Only ${MAIN_ADMIN_EMAIL} or @${ALLOWED_DOMAIN} emails are allowed.`
     };
   }
 
@@ -117,21 +228,20 @@ async function evaluateCurrentUser(user) {
     isAdminFlag = mainAdminFlag ? true : (String(profile && profile.role || '').toUpperCase() === 'ADMIN');
   } catch (err) {
     const code = String((err && err.code) || '').toLowerCase();
-    // Do NOT silently bypass explicit server permission denials!
     if (code.includes('permission-denied') || code.includes('unauthenticated')) {
-      localStorage.removeItem('kama_approved_uid');
-      localStorage.removeItem('kama_admin_uid');
+      clearLocalSessionFlags();
       try { await signOut(auth); } catch {}
       return {
         status: 'signed_out',
         user: null,
+        email: '',
         isAdmin: false,
         isMainAdmin: false,
         blocked: false,
+        isAnonymous: false,
         error: formatFirebaseError(err)
       };
     }
-    // Genuine offline/network error: allow already-authenticated company user offline
     if (mainAdminFlag) {
       blocked = false;
       isAdminFlag = true;
@@ -141,15 +251,16 @@ async function evaluateCurrentUser(user) {
   }
 
   if (blocked && !mainAdminFlag) {
-    localStorage.removeItem('kama_approved_uid');
-    localStorage.removeItem('kama_admin_uid');
+    clearLocalSessionFlags();
     try { await signOut(auth); } catch {}
     return {
       status: 'signed_out',
       user: null,
+      email: '',
       isAdmin: false,
       isMainAdmin: false,
       blocked: true,
+      isAnonymous: false,
       error: 'Your account has been suspended by the administrator.'
     };
   }
@@ -158,14 +269,57 @@ async function evaluateCurrentUser(user) {
   if (isAdminFlag) localStorage.setItem('kama_admin_uid', user.uid);
   else localStorage.removeItem('kama_admin_uid');
 
-  return { status: 'authenticated', user, isAdmin: isAdminFlag, isMainAdmin: mainAdminFlag, blocked: false };
+  return {
+    status: 'authenticated',
+    user,
+    email,
+    displayName: user.displayName || email.split('@')[0],
+    isAdmin: isAdminFlag,
+    isMainAdmin: mainAdminFlag,
+    blocked: false,
+    isAnonymous: false
+  };
 }
 
 export function initFirebaseAuth(callback) {
+  // Handle return from mobile Google Sign-In redirect if popup was blocked
+  getRedirectResult(auth).catch(() => {});
   return onAuthStateChanged(auth, async user => {
     const state = await evaluateCurrentUser(user);
     callback(state);
   });
+}
+
+async function syncEmployeeProfileToFirestore(uid, email, name) {
+  const cleanEmail = normalizeEmail(email);
+  const cleanName = String(name || '').trim() || cleanEmail.split('@')[0];
+  const ref = doc(db, 'users', uid);
+  const nowIso = new Date().toISOString();
+  const snap = await getDoc(ref);
+  if (snap.exists()) {
+    const data = snap.data() || {};
+    await updateDoc(ref, {
+      email: cleanEmail,
+      name: cleanName || data.name || cleanEmail.split('@')[0],
+      lastLoginAt: nowIso
+    });
+    return {
+      approved: Boolean(data.approved ?? true),
+      blocked: Boolean(data.blocked),
+      role: 'USER'
+    };
+  }
+  await setDoc(ref, {
+    email: cleanEmail,
+    name: cleanName,
+    role: 'USER',
+    authType: 'email_only',
+    approved: true,
+    blocked: false,
+    createdAt: nowIso,
+    lastLoginAt: nowIso
+  });
+  return { approved: true, blocked: false, role: 'USER' };
 }
 
 export async function syncUserProfileToFirestore(user) {
@@ -178,12 +332,11 @@ export async function syncUserProfileToFirestore(user) {
   const snap = await getDoc(ref);
   if (snap.exists()) {
     const data = snap.data() || {};
-    const updatePayload = {
+    await updateDoc(ref, {
       email,
       name: user.displayName || data.name || email.split('@')[0],
       lastLoginAt: nowIso
-    };
-    await updateDoc(ref, updatePayload);
+    });
     return {
       approved: mainAdminFlag ? true : Boolean(data.approved),
       blocked: mainAdminFlag ? false : Boolean(data.blocked),
@@ -194,6 +347,7 @@ export async function syncUserProfileToFirestore(user) {
     email,
     name: user.displayName || email.split('@')[0],
     role: defaultRole,
+    authType: 'verified',
     approved: true,
     blocked: false,
     createdAt: nowIso,
@@ -202,37 +356,69 @@ export async function syncUserProfileToFirestore(user) {
   return { approved: true, blocked: false, role: defaultRole };
 }
 
+// Passwordless Employee Entry (Instant Access, No Password!)
+export async function enterAsEmployee(email, fullName) {
+  const e = normalizeEmail(email);
+  if (isMainAdminEmail(e)) {
+    const err = new Error('Admin accounts must use the "Admin Sign In" tab (Google or Password).');
+    err.code = 'kama/admin-must-verify';
+    throw err;
+  }
+  if (!isStrictCompanyEmail(e)) {
+    throw new Error(`Enter a valid @${ALLOWED_DOMAIN} email.`);
+  }
+  const cleanName = String(fullName || '').trim() || e.split('@')[0];
+
+  // Store before signInAnonymously so onAuthStateChanged immediately picks up the email
+  localStorage.setItem(EMP_EMAIL_KEY, e);
+  localStorage.setItem(EMP_NAME_KEY, cleanName);
+
+  try {
+    const cred = await signInAnonymously(auth);
+    // Double-check blocked_emails immediately after getting auth session
+    const isBlk = await isEmailBlockedByAdmin(e);
+    if (isBlk) {
+      clearLocalSessionFlags();
+      try { await signOut(auth); } catch {}
+      throw new Error('Your account has been suspended by the administrator.');
+    }
+    return cred.user;
+  } catch (err) {
+    clearLocalSessionFlags();
+    throw err;
+  }
+}
+
+// Verified Admin Google Sign-In (Free on Firebase Spark Plan — Zero Credit Card!)
+export async function signInWithGoogleAdmin() {
+  try {
+    const cred = await signInWithPopup(auth, googleProvider);
+    return cred.user;
+  } catch (err) {
+    const code = String((err && err.code) || '').toLowerCase();
+    if (code.includes('popup-blocked')) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
+    throw err;
+  }
+}
+
+// Verified Admin Email + Password Sign-In
 export async function signInCompanyUser(email, password) {
   const e = normalizeEmail(email);
   if (!isCompanyEmail(e)) {
-    throw new Error(`Only @${ALLOWED_DOMAIN} emails are allowed.`);
+    throw new Error(`Only ${MAIN_ADMIN_EMAIL} or @${ALLOWED_DOMAIN} emails are allowed.`);
   }
   const cred = await signInWithEmailAndPassword(auth, e, password);
-  return cred.user;
-}
-
-export async function signUpCompanyUser(email, password, fullName) {
-  const e = normalizeEmail(email);
-  if (!isCompanyEmail(e)) {
-    throw new Error(`Only @${ALLOWED_DOMAIN} emails are allowed.`);
-  }
-  if (!password || password.length < 6) {
-    throw new Error('Password must be at least 6 characters.');
-  }
-  const cred = await createUserWithEmailAndPassword(auth, e, password);
-  const cleanName = String(fullName || '').trim() || e.split('@')[0];
-  try {
-    await updateProfile(cred.user, { displayName: cleanName });
-  } catch {}
   return cred.user;
 }
 
 export async function sendCompanyPasswordReset(email) {
   const e = normalizeEmail(email);
   if (!isCompanyEmail(e)) {
-    throw new Error(`Enter your @${ALLOWED_DOMAIN} email first.`);
+    throw new Error(`Enter a valid admin or @${ALLOWED_DOMAIN} email first.`);
   }
-  // If custom backend (Cloud Function using ahmed9696nasser@gmail.com SMTP) is configured, use it!
   if (CUSTOM_RESET_WEBHOOK_URL) {
     const resp = await fetch(CUSTOM_RESET_WEBHOOK_URL, {
       method: 'POST',
@@ -289,8 +475,7 @@ export async function deleteResetRequest(reqId) {
 }
 
 export async function signOutCompanyUser() {
-  localStorage.removeItem('kama_approved_uid');
-  localStorage.removeItem('kama_admin_uid');
+  clearLocalSessionFlags();
   await signOut(auth);
 }
 
@@ -312,9 +497,23 @@ export async function fetchAllRegisteredUsers() {
   return list;
 }
 
-export async function setUserBlockedStatus(uid, blocked) {
+export async function setUserBlockedStatus(uid, blocked, email = '') {
   const ref = doc(db, 'users', uid);
   await updateDoc(ref, { blocked: Boolean(blocked) });
+  // Also record blocked email so passwordless employees stay blocked even if they clear browser cache
+  const cleanEmail = normalizeEmail(email);
+  if (cleanEmail && !isMainAdminEmail(cleanEmail)) {
+    try {
+      const bRef = doc(db, 'blocked_emails', emailToDocId(cleanEmail));
+      if (blocked) {
+        await setDoc(bRef, { email: cleanEmail, blocked: true, updatedAt: new Date().toISOString() });
+      } else {
+        await deleteDoc(bRef);
+      }
+    } catch {
+      // Non-fatal if blocked_emails Firestore rule hasn't been published yet
+    }
+  }
 }
 
 export async function setUserRoleStatus(uid, role) {

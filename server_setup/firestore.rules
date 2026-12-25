@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Verified sign-in (Google or Email+Password) — excludes anonymous employee sessions
+    function isVerifiedAuth() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && request.auth.token.email != null;
+    }
+
+    function verifiedEmailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isMainAdmin() {
+      return isVerifiedAuth() && verifiedEmailLower() == 'ahmed9696nasser@gmail.com';
+    }
+
+    function isVerifiedCompanyUser() {
+      return isVerifiedAuth() && (
+        isMainAdmin() ||
+        verifiedEmailLower().matches('^[a-z0-9._%+-]+@kamamanufacturing\\.com$')
+      );
+    }
+
+    function isAdmin() {
+      return isMainAdmin() || (
+        isVerifiedCompanyUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.blocked == false
+      );
+    }
+
+    function isAnonymousEmployee() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    // Users collection:
+    // - Anonymous employees can ONLY create/read/update their own USER doc (never ADMIN, never unblock!)
+    // - Verified Admins can read/block/unblock; Main Admin can promote/demote/delete
+    match /users/{uid} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+
+      allow create: if (
+          isAnonymousEmployee()
+          && request.auth.uid == uid
+          && request.resource.data.email is string
+          && request.resource.data.email.lower().matches('^[a-z0-9._%+-]+@kamamanufacturing\\.com$')
+          && request.resource.data.role == 'USER'
+          && request.resource.data.blocked == false
+        ) || (
+          isVerifiedCompanyUser()
+          && request.auth.uid == uid
+          && request.resource.data.email.lower() == verifiedEmailLower()
+          && (isMainAdmin() || request.resource.data.role == 'USER')
+          && request.resource.data.blocked == false
+        );
+
+      allow update: if isMainAdmin()
+        || (isAdmin() && resource.data.role != 'ADMIN' && request.resource.data.role == resource.data.role)
+        || (
+          isSignedIn()
+          && request.auth.uid == uid
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.blocked == resource.data.blocked
+          && request.resource.data.approved == resource.data.approved
+        );
+
+      allow delete: if isMainAdmin();
+    }
+
+    // Blocked email registry: keeps blocked passwordless employees blocked even after clearing cache
+    match /blocked_emails/{emailKey} {
+      allow read: if isSignedIn();
+      allow write, delete: if isAdmin();
+    }
+
+    // Optional Admin password reset requests queue (for Admin accounts if needed)
+    match /password_reset_requests/{reqId} {
+      allow create: if request.resource.data.keys().hasOnly(['email', 'status', 'note', 'createdAt'])
+        && request.resource.data.email is string
+        && request.resource.data.email.matches('^[a-z0-9._%+-]+@kamamanufacturing\\.com$')
+        && request.resource.data.status == 'pending'
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 200;
+
+      allow read, update, delete: if isAdmin();
+    }
+  }
+}

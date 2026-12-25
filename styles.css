@@ -1442,6 +1442,49 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
 }
 .auth-help-box a { color: var(--sky); font-weight: 700; }
 .auth-help-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.auth-hint {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  background: var(--sky-soft);
+  border: 1px solid rgba(2, 132, 199, 0.25);
+  border-radius: 9px;
+  padding: 8px 10px;
+  line-height: 1.45;
+}
+.btn-google {
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border-strong);
+  color: var(--text);
+}
+.btn-google:hover:not(:disabled) { border-color: var(--sky); background: var(--sky-soft); }
+.g-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #4285F4;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 900;
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--muted);
+  letter-spacing: 0.4px;
+}
+.auth-divider::before, .auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
 .user-row {
   display: flex;
   flex-direction: column;
