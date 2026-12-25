@@ -1,4 +1,5 @@
-const CACHE_NAME = 'kama-cad-mobile-v4-0-0';
+const CACHE_NAME = 'kama-cad-mobile-v4-1-0';
+const SHARE_INBOX_CACHE = 'kama-share-inbox';
 
 const CRITICAL_ASSETS = [
   './',
@@ -6,6 +7,7 @@ const CRITICAL_ASSETS = [
   './styles.css',
   './manifest.json',
   './catalog.js',
+  './i18n.js',
   './engine.js',
   './storage.js',
   './vendor-loader.js',
@@ -38,22 +40,23 @@ async function cacheUrl(cache, url) {
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    // Critical app shell installs atomically so offline launches are always consistent
     await Promise.all(CRITICAL_ASSETS.map(url => cacheUrl(cache, url)));
-    // Vendor libs, icons & Firebase SDK are precached best-effort and cached on first use
     const optResults = await Promise.allSettled(OPTIONAL_ASSETS.map(url => cacheUrl(cache, url)));
     const failed = optResults.filter(r => r.status === 'rejected').length;
     if (failed > 0) {
       console.warn(`[KAMA SW] ${failed} optional asset(s) failed to precache.`);
     }
   })());
-  // Wait for user confirmation via SKIP_WAITING message so active sessions never get mixed versions
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)));
+    await Promise.all(
+      keys
+        .filter(k => k !== CACHE_NAME && k !== SHARE_INBOX_CACHE)
+        .map(k => caches.delete(k))
+    );
     await self.clients.claim();
   })());
 });
@@ -66,16 +69,40 @@ self.addEventListener('message', event => {
 
 self.addEventListener('fetch', event => {
   const req = event.request;
+  const url = new URL(req.url);
+
+  // Web Share Target handler (Android Chrome "Share to kama Mobile APP")
+  if (req.method === 'POST' && url.origin === self.location.origin && url.searchParams.get('shared') === '1') {
+    event.respondWith((async () => {
+      try {
+        const formData = await req.formData();
+        const file = formData.get('file');
+        if (file && typeof file !== 'string') {
+          const inbox = await caches.open(SHARE_INBOX_CACHE);
+          const headers = new Headers({
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-File-Name': encodeURIComponent(file.name || 'shared_file')
+          });
+          await inbox.put('./__shared_file__', new Response(file, { headers }));
+        }
+      } catch (err) {
+        console.warn('[KAMA SW] Share target error:', err);
+      }
+      return Response.redirect('./index.html?shared=1', 303);
+    })());
+    return;
+  }
+
   if (req.method !== 'GET') return;
 
-  const url = new URL(req.url);
-  // Always bypass SW cache for live GitHub Gist, GitHub API, and Firebase Auth/Firestore APIs
   if (
     url.hostname === 'gist.githubusercontent.com' ||
     url.hostname === 'api.github.com' ||
     url.hostname.includes('googleapis.com') ||
     url.hostname.includes('firebaseio.com') ||
-    url.hostname.includes('cloudfunctions.net')
+    url.hostname.includes('cloudfunctions.net') ||
+    url.hostname === 'script.google.com' ||
+    url.hostname === 'script.googleusercontent.com'
   ) {
     return;
   }
@@ -85,7 +112,6 @@ self.addEventListener('fetch', event => {
     url.pathname.startsWith('/firebasejs/');
   if (url.origin !== self.location.origin && !isOcrAsset && !isFirebaseSdk) return;
 
-  // Network-first for HTML & manifest so new releases show up promptly without manual cache clearing
   const isHtmlOrManifest =
     req.mode === 'navigate' ||
     url.pathname.endsWith('/index.html') ||
@@ -111,7 +137,6 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // Version-scoped cache-first for JS/CSS/icons/vendor/Firebase SDK
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(req, { ignoreSearch: true });

@@ -1,18 +1,34 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v3.0.0 — Cached IndexedDB, History & Prefs Storage
+// KAMA CAD & ERP MOBILE PRO v4.1.0 — Per-User Scoped IndexedDB, Smart History & Prefs
 // ============================================================================
 import { DEFAULT_PREFS, DEFAULT_GIST_CONFIG } from './catalog.js';
 
 const DB_NAME = 'KamaCadMobileDB';
 const DB_VERSION = 1;
 const STORE_KV = 'kv';
-const MAX_ORDER_HISTORY = 15;
+const MAX_ORDER_HISTORY = 100;
 
-const PREFS_KEY = 'kama_prefs_v1';
+const PREFS_BASE_KEY = 'kama_prefs_v1';
+const LANG_GLOBAL_KEY = 'kama_lang';
 const GIST_CFG_KEY = 'kama_gist_cfg';
 const GIST_TOK_SESSION_KEY = 'kama_gist_tok_sess';
 
 let _dbPromise = null;
+let _activeUid = 'anon';
+
+export function setActiveStorageUser(uid) {
+  const clean = String(uid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  _activeUid = clean || 'anon';
+  return _activeUid;
+}
+
+export function getActiveStorageUser() {
+  return _activeUid;
+}
+
+function userKey(base) {
+  return `${base}_${_activeUid}`;
+}
 
 function openIdb() {
   if (_dbPromise) return _dbPromise;
@@ -72,58 +88,147 @@ export async function idbDelete(key) {
   });
 }
 
-// ---------------- Order History ----------------
+// ---------------- Per-User Active Order ----------------
+export async function saveCurrentPo(rows, sourceName) {
+  if (_activeUid === 'anon') return;
+  await idbSet(userKey('po_rows'), Array.isArray(rows) ? rows : []);
+  await idbSet(userKey('po_source'), String(sourceName || ''));
+}
+
+export async function loadCurrentPo() {
+  if (_activeUid === 'anon') return { rows: [], sourceName: '' };
+  const [rows, src] = await Promise.all([
+    idbGet(userKey('po_rows')).catch(() => []),
+    idbGet(userKey('po_source')).catch(() => '')
+  ]);
+  return {
+    rows: Array.isArray(rows) ? rows : [],
+    sourceName: String(src || '')
+  };
+}
+
+// ---------------- Per-User Smart Order History (up to 100 orders) ----------------
+export const ORDER_STATUSES = Object.freeze(['draft', 'sent', 'approved', 'rejected']);
+
 export async function getOrderHistory() {
+  if (_activeUid === 'anon') return [];
   try {
-    const list = await idbGet('po_history');
+    const list = await idbGet(userKey('po_history'));
     return Array.isArray(list) ? list : [];
   } catch {
     return [];
   }
 }
 
-export async function saveOrderToHistory(sourceName, rows) {
-  if (!Array.isArray(rows) || rows.length === 0) return [];
+export async function saveOrderToHistory(sourceName, rows, opts = {}) {
+  if (_activeUid === 'anon' || !Array.isArray(rows) || rows.length === 0) return { list: [], entry: null };
   const list = await getOrderHistory();
   const safeName = String(sourceName || ('Order_' + new Date().toISOString().slice(0, 10))).trim();
-  const id = 'ord_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+  const id = opts.id || ('ord_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6));
   const matched = rows.filter(r => r.Status === 'EXACT MATCH' || r.Status === 'BODY+COV MATCH').length;
   const missing = rows.filter(r => String(r.Status || '').startsWith('GEN')).length;
+  const cleanStatus = ORDER_STATUSES.includes(opts.status) ? opts.status : 'draft';
   const entry = {
     id,
     name: safeName,
-    savedAt: new Date().toISOString(),
+    savedAt: opts.savedAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    status: cleanStatus,
+    notes: String(opts.notes || '').slice(0, 500),
+    synced: Boolean(opts.synced),
     total: rows.length,
     matched,
     missing,
     rows
   };
-  const filtered = list.filter(item => !(item.name === safeName && item.total === rows.length && (Date.now() - Date.parse(item.savedAt || 0) < 60000)));
+  const filtered = list.filter(item => {
+    if (item.id === id) return false;
+    return !(item.name === safeName && item.total === rows.length && (Date.now() - Date.parse(item.savedAt || 0) < 60000));
+  });
   const updated = [entry, ...filtered].slice(0, MAX_ORDER_HISTORY);
-  await idbSet('po_history', updated);
-  return updated;
+  await idbSet(userKey('po_history'), updated);
+  return { list: updated, entry };
+}
+
+export async function updateOrderHistoryMeta(id, patch = {}) {
+  if (_activeUid === 'anon') return { list: [], entry: null };
+  const list = await getOrderHistory();
+  let updatedEntry = null;
+  const updated = list.map(item => {
+    if (item.id !== id) return item;
+    const next = { ...item, updatedAt: new Date().toISOString() };
+    if (patch.name !== undefined) {
+      const n = String(patch.name || '').trim();
+      if (n) next.name = n.slice(0, 120);
+    }
+    if (patch.status !== undefined && ORDER_STATUSES.includes(patch.status)) {
+      next.status = patch.status;
+    }
+    if (patch.notes !== undefined) {
+      next.notes = String(patch.notes || '').slice(0, 500);
+    }
+    if (patch.synced !== undefined) {
+      next.synced = Boolean(patch.synced);
+    }
+    updatedEntry = next;
+    return next;
+  });
+  await idbSet(userKey('po_history'), updated);
+  return { list: updated, entry: updatedEntry };
 }
 
 export async function deleteOrderFromHistory(id) {
+  if (_activeUid === 'anon') return [];
   const list = await getOrderHistory();
   const updated = list.filter(x => x.id !== id);
-  await idbSet('po_history', updated);
+  await idbSet(userKey('po_history'), updated);
   return updated;
 }
 
-// ---------------- User Preferences ----------------
+export async function replaceOrderHistory(list) {
+  if (_activeUid === 'anon') return [];
+  const clean = (Array.isArray(list) ? list : [])
+    .slice()
+    .sort((a, b) => String(b.updatedAt || b.savedAt || '').localeCompare(String(a.updatedAt || a.savedAt || '')))
+    .slice(0, MAX_ORDER_HISTORY);
+  await idbSet(userKey('po_history'), clean);
+  return clean;
+}
+
+// ---------------- Per-User Preferences & Global Pre-Login Language ----------------
+export function getGlobalLang() {
+  try {
+    const v = localStorage.getItem(LANG_GLOBAL_KEY);
+    return v === 'ar' ? 'ar' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
+export function setGlobalLang(lang) {
+  try {
+    localStorage.setItem(LANG_GLOBAL_KEY, lang === 'ar' ? 'ar' : 'en');
+  } catch {}
+}
+
 export function loadPrefs() {
   try {
-    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
-    return { ...DEFAULT_PREFS, ...saved };
+    const k = _activeUid === 'anon' ? PREFS_BASE_KEY : userKey(PREFS_BASE_KEY);
+    const saved = JSON.parse(localStorage.getItem(k) || '{}');
+    return { ...DEFAULT_PREFS, lang: getGlobalLang(), ...saved };
   } catch {
-    return { ...DEFAULT_PREFS };
+    return { ...DEFAULT_PREFS, lang: getGlobalLang() };
   }
 }
 
 export function savePrefs(prefs) {
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...DEFAULT_PREFS, ...prefs }));
+    const k = _activeUid === 'anon' ? PREFS_BASE_KEY : userKey(PREFS_BASE_KEY);
+    const merged = { ...DEFAULT_PREFS, ...prefs };
+    localStorage.setItem(k, JSON.stringify(merged));
+    if (merged.lang === 'ar' || merged.lang === 'en') {
+      setGlobalLang(merged.lang);
+    }
   } catch {}
 }
 

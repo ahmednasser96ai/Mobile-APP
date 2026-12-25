@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v4.0.0 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v4.1.0 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -31,10 +31,19 @@ import {
   setUserBlockedStatus,
   setUserRoleStatus,
   deleteUserRecord,
+  syncOrderToCloud,
+  deleteOrderFromCloud,
+  fetchCloudOrders,
+  saveCloudPrefs,
+  fetchCloudPrefs,
+  fetchCompanyDatabaseMeta,
+  publishCompanyDatabase,
+  downloadCompanyDatabase,
   formatFirebaseError,
   isMainAdminEmail,
   MAIN_ADMIN_EMAIL
 } from './firebase-auth.js';
+import { applyLanguage, getLang, t } from './i18n.js';
 import {
   escHtml,
   parseNum,
@@ -61,11 +70,9 @@ import {
   calculateCadItem,
   estimateRowMetrics,
   estimateOrderTotals,
-  parseQtyNumber,
-  detectQtyUnit,
-  computeRowPricing,
-  computeOrderPricingTotals,
+  estimateOrderAccessories,
   buildWhatsAppSummary,
+  buildMissingSapSummary,
   generateSecurePassword,
   parseGistText,
   buildGistText,
@@ -74,9 +81,16 @@ import {
 import {
   idbGet,
   idbSet,
+  setActiveStorageUser,
+  saveCurrentPo,
+  loadCurrentPo,
   getOrderHistory,
   saveOrderToHistory,
+  updateOrderHistoryMeta,
   deleteOrderFromHistory,
+  replaceOrderHistory,
+  getGlobalLang,
+  setGlobalLang,
   loadPrefs,
   savePrefs,
   loadGistCfg,
@@ -114,6 +128,9 @@ const STATE = {
   isMainAdmin: false,
   userHasPasswordProvider: false,
   editingRecoveryUser: null,
+  activeUserUid: '',
+  histFilterStatus: 'ALL',
+  companyDbMeta: null,
   prefs: loadPrefs()
 };
 
@@ -230,18 +247,20 @@ function onStorageError() {
   }
 }
 
+function haptic(ms = 10) {
+  try { navigator.vibrate?.(ms); } catch {}
+}
+
 function schedulePersistPo() {
   clearTimeout(_persistPoTimer);
   _persistPoTimer = setTimeout(() => {
-    idbSet('po_rows', STATE.poRows).catch(onStorageError);
-    idbSet('po_source', STATE.poSourceName).catch(onStorageError);
+    saveCurrentPo(STATE.poRows, STATE.poSourceName).catch(onStorageError);
   }, 150);
 }
 
 function flushPersistPoNow() {
   clearTimeout(_persistPoTimer);
-  idbSet('po_rows', STATE.poRows).catch(onStorageError);
-  idbSet('po_source', STATE.poSourceName).catch(onStorageError);
+  saveCurrentPo(STATE.poRows, STATE.poSourceName).catch(onStorageError);
 }
 
 function updateDefaultsSummary() {
@@ -281,6 +300,9 @@ function saveCurrentPrefsFromUi() {
     coverMode: STATE.coverMode
   };
   savePrefs(STATE.prefs);
+  if (STATE.activeUserUid && navigator.onLine) {
+    saveCloudPrefs(STATE.prefs).catch(() => {});
+  }
 }
 
 function getDefs() {
@@ -337,6 +359,7 @@ function switchTab(id) {
   if (id === 'admin' && !STATE.isAdminUnlocked) {
     id = 'po';
   }
+  haptic(8);
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => {
     const active = b.dataset.tab === id;
@@ -345,6 +368,8 @@ function switchTab(id) {
   });
   const target = $('tab-' + id);
   if (target) target.classList.add('active');
+  STATE.prefs.lastTab = id;
+  savePrefs(STATE.prefs);
   if (id === 'db') renderDbSearch();
   if (id === 'calc') updateCalc();
   if (id === 'admin' && STATE.gistDevices.length === 0) fetchGistLive(true);
@@ -358,6 +383,7 @@ function applyTabFromUrl() {
 }
 
 async function copyText(t, toastMsg = 'Copied ✓') {
+  haptic(10);
   try {
     await navigator.clipboard.writeText(t);
     showToast(toastMsg);
@@ -455,31 +481,46 @@ function renderOrderTotalsBar() {
   const rows = STATE.poRows;
   if (!rows || rows.length === 0) {
     totBar.hidden = true;
+    renderBomCard();
     return;
   }
   const tot = estimateOrderTotals(rows);
-  const prTot = computeOrderPricingTotals(rows);
-  if (tot.calcCount === 0 && prTot.pricedCount === 0) {
+  if (tot.calcCount === 0) {
     totBar.hidden = true;
+    renderBomCard();
     return;
   }
   const wtDisplay = tot.totalWtKg >= 1000
     ? `${tot.totalWtKg.toFixed(1)} kg (${(tot.totalWtKg / 1000).toFixed(2)} t)`
     : `${tot.totalWtKg.toFixed(1)} kg`;
-  const priceHtml = prTot.pricedCount > 0
-    ? `<span class="po-tot-price">💰 Subtotal: ${prTot.totalEgp.toFixed(2)} EGP • Total (+14% VAT): ${prTot.grandTotalEgp.toFixed(2)} EGP</span>`
-    : '';
-  const wtHtml = tot.calcCount > 0
-    ? `<span class="po-tot-pill">⚖️ Net Wt: <b>${escHtml(wtDisplay)}</b></span>
-       <span class="po-tot-pill">🎨 Paint Area: <b>${tot.totalAreaM2.toFixed(1)} m²</b></span>`
-    : '';
   totBar.hidden = false;
   totBar.innerHTML = `
     <div class="po-tot-metrics">
-      ${wtHtml}
-      ${priceHtml}
+      <span class="po-tot-pill">⚖️ Net Wt: <b>${escHtml(wtDisplay)}</b></span>
+      <span class="po-tot-pill">🎨 Paint Area: <b>${tot.totalAreaM2.toFixed(1)} m²</b></span>
     </div>
-    <span class="muted">${tot.calcCount > 0 ? `Est. across ${tot.calcCount}/${rows.length} CAD item(s)` : `${prTot.pricedCount} priced item(s)`}</span>
+    <span class="muted">Est. across ${tot.calcCount}/${rows.length} CAD item(s)</span>
+  `;
+  renderBomCard();
+}
+
+function renderBomCard() {
+  const det = $('poBomDetails');
+  const grid = $('bomGrid');
+  const pill = $('lblBomSummary');
+  if (!det || !grid) return;
+  const bom = estimateOrderAccessories(STATE.poRows);
+  if (!bom.hasItems) {
+    det.hidden = true;
+    return;
+  }
+  det.hidden = false;
+  if (pill) pill.textContent = `${bom.splicePlates} plates • ${bom.boltsSets} bolts`;
+  grid.innerHTML = `
+    <div class="bom-tile"><div class="k">Splice Plates</div><div class="v">${bom.splicePlates}</div></div>
+    <div class="bom-tile"><div class="k">Bolts &amp; Nuts</div><div class="v">${bom.boltsSets}</div></div>
+    <div class="bom-tile"><div class="k">Supports (~1.5m)</div><div class="v">${bom.supportBrackets}</div></div>
+    <div class="bom-tile"><div class="k">Cover Clamps</div><div class="v">${bom.coverClamps}</div></div>
   `;
 }
 
@@ -505,7 +546,7 @@ function syncPoDataChanged(resetLimit = false) {
   $('lblPoSource').title = STATE.poSourceName || '';
 
   const hasRows = rows.length > 0;
-  ['btnOpenExport', 'btnExpXlsx', 'btnExpCsv', 'btnShareWa', 'btnPrintPo'].forEach(id => {
+  ['btnOpenExport', 'btnExpXlsx', 'btnExpMissingSap', 'btnExpCsv', 'btnShareWa', 'btnPrintPo'].forEach(id => {
     if ($(id)) $(id).disabled = !hasRows;
   });
   $('poBulkBar').hidden = !hasRows;
@@ -620,8 +661,6 @@ function renderPoListOnly() {
       </div>`;
     }
 
-    const pr = computeRowPricing(r);
-    const curUnit = detectQtyUnit(r.QtyText);
     const est = estimateRowMetrics(r);
     const showSuggestSap = est && (String(r.Status || '').startsWith('GEN') || r.Status === 'DIFF FINISH' || r.Status === 'DIFF COV TH');
     const suggestSapHtml = showSuggestSap
@@ -656,19 +695,6 @@ function renderPoListOnly() {
       ${flagHtml}
       <div class="po-note">${escHtml(r.MatchNote)}</div>
       ${suggestSapHtml}
-      <div class="po-price-bar no-print">
-        <div class="po-price-inputs">
-          <span class="po-price-lbl">Qty</span>
-          <input type="number" inputmode="decimal" min="0" step="any" class="po-price-inp" style="width:74px;" data-price-action="qty-num" data-idx="${idx}" value="${pr.qty > 0 ? escHtml(String(pr.qty)) : ''}" aria-label="Quantity for item ${r.LineNo}">
-          <select class="po-price-inp" style="width:70px;" data-price-action="qty-unit" data-idx="${idx}" aria-label="Unit for item ${r.LineNo}">
-            <option value="Pcs" ${curUnit === 'Pcs' ? 'selected' : ''}>Pcs</option>
-            <option value="M" ${curUnit === 'M' ? 'selected' : ''}>M</option>
-          </select>
-          <span class="po-price-lbl">× Price</span>
-          <input type="number" inputmode="decimal" min="0" step="0.01" class="po-price-inp" data-price-action="unit-price" data-idx="${idx}" value="${pr.unitPrice > 0 ? escHtml(String(pr.unitPrice)) : ''}" placeholder="0.00" aria-label="Unit price for item ${r.LineNo}">
-        </div>
-        <span class="po-line-total" data-line-total="${idx}">= ${pr.lineTotal.toFixed(2)} EGP</span>
-      </div>
       ${quickFixHtml}
     </div>`;
   }).join('');
@@ -790,7 +816,6 @@ function openAddManualRow() {
   $('erQty').value = '1 Pcs';
   $('erSn').value = getNextPoSn(STATE.poRows);
   $('erPoSap').value = '';
-  $('erPrice').value = '';
   $('erCov').checked = false;
   $('erCovTh').value = '';
   $('btnDelEditRow').hidden = true;
@@ -815,7 +840,6 @@ function openEditRow(idx, focusFieldId = null) {
   $('erL').value = r.L || 0;
   $('erFin').value = r.Finish || 'HDG50';
   $('erQty').value = r.QtyText || '';
-  $('erPrice').value = r.UnitPrice > 0 ? String(r.UnitPrice) : '';
   $('erSn').value = r.PoSn || '';
   $('erPoSap').value = r.PoSap || '';
   $('erCov').checked = Boolean(r.WithCover);
@@ -841,7 +865,6 @@ function saveEditedRow() {
   const qty = $('erQty').value.trim();
   const sn = $('erSn').value.trim();
   const poSap = $('erPoSap').value.trim();
-  const price = Math.max(0, parseNum($('erPrice').value));
   const cov = $('erCov').checked && !cad.endsWith('_COV') && !['LADDER', 'CCHAN', 'HARDWARE'].includes(cad);
   const cth = parseNum($('erCovTh').value);
   let desc = $('erDesc').value.trim();
@@ -852,7 +875,7 @@ function saveEditedRow() {
     const r = STATE.poRows[STATE.editingRowIdx];
     r.ClientDesc = desc; r.CadType = cad; r.LineType = line;
     r.W3 = (cad === 'HT' || cad === 'HT_COV') ? (r.W1 === w1 && r.W3 > 0 ? r.W3 : w1) : 0;
-    r.W1 = w1; r.W2 = w2; r.UnitPrice = price;
+    r.W1 = w1; r.W2 = w2;
     r.H = h; r.TH = th; r.OrigTH = th; r.R = rad; r.Angle = ang; r.L = len;
     r.Finish = fin; r.QtyText = qty; r.PoSn = sn; r.PoSap = poSap;
     r.WithCover = cov; r.OrigWithCover = cov; r.CoverTH = cth; r.OrigCoverTH = cth;
@@ -861,7 +884,6 @@ function saveEditedRow() {
     matchRowAgainstDb(r, STATE.dbIndex, defs.CovMode, defs.CovTH);
   } else {
     const r = {
-      UnitPrice: price,
       LineNo: STATE.poRows.length + 1, Selected: false, Status: '', ClientDesc: desc, QtyText: qty,
       CadType: cad, LineType: line, W1: w1, W2: w2, W3: (cad === 'HT' || cad === 'HT_COV') ? w1 : 0,
       H: h, TH: th, R: rad, Angle: ang, L: len, WithCover: cov, CoverTH: cth, Finish: fin,
@@ -932,7 +954,7 @@ function applyBulkEdit() {
 
 // ---------------- Export Functions ----------------
 function buildExportRowsAoa() {
-  const headers = ['#', 'PO SN', 'Status', 'Client Description', 'Qty', 'CAD Type', 'Line', 'W1', 'W2', 'H', 'TH', 'R', 'Angle', '+Cover', 'Finish', 'PO SAP', 'SAP Code', 'SAP Scope', 'Cover SAP', 'Audit Flags', 'DB Match / Notes', 'Unit Price (EGP)', 'Line Total (EGP)'];
+  const headers = ['#', 'PO SN', 'Status', 'Client Description', 'Qty', 'CAD Type', 'Line', 'W1', 'W2', 'H', 'TH', 'R', 'Angle', '+Cover', 'Finish', 'PO SAP', 'SAP Code', 'SAP Scope', 'Cover SAP', 'Audit Flags', 'DB Match / Notes'];
   const aoa = [headers];
   for (const r of STATE.poRows) {
     aoa.push([
@@ -940,11 +962,31 @@ function buildExportRowsAoa() {
       r.CadType || '', r.LineType || '', r.W1 || '', r.W2 || '', r.H || '', r.TH || '',
       r.R || '', r.Angle || '', r.WithCover ? `Yes (${fmtNum(r.CoverTH)})` : 'No',
       formatFinishDisplay(r.Finish), r.PoSap || '', r.SapMain || '', r.SapScope || '',
-      r.SapCover || '', r.AuditFlags || '', r.MatchNote || '',
-      r.UnitPrice > 0 ? r.UnitPrice : '', r.UnitPrice > 0 ? Number(computeRowPricing(r).lineTotal.toFixed(2)) : ''
+      r.SapCover || '', r.AuditFlags || '', r.MatchNote || ''
     ]);
   }
   return aoa;
+}
+
+async function shareBlobOrDownload(blob, fname, title) {
+  haptic(12);
+  try {
+    const file = new File([blob], fname, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ title: title || fname, files: [file] });
+      showToast('Shared ✓');
+      return;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fname;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+  showToast(`Saved ${fname} ✓`);
 }
 
 async function exportPoXlsx() {
@@ -957,14 +999,15 @@ async function exportPoXlsx() {
     ws['!cols'] = [
       { wch: 5 }, { wch: 7 }, { wch: 16 }, { wch: 44 }, { wch: 10 }, { wch: 10 }, { wch: 8 },
       { wch: 7 }, { wch: 7 }, { wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 6 }, { wch: 11 },
-      { wch: 15 }, { wch: 11 }, { wch: 11 }, { wch: 14 }, { wch: 11 }, { wch: 24 }, { wch: 36 }, { wch: 14 }, { wch: 14 }
+      { wch: 15 }, { wch: 11 }, { wch: 11 }, { wch: 14 }, { wch: 11 }, { wch: 24 }, { wch: 36 }
     ];
     ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: aoa.length - 1, c: aoa[0].length - 1 } }) };
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'PO Match Report');
     const fname = `PO_Report_${(STATE.poSourceName || 'Mobile').replace(/[^\w\-]/g, '_')}.xlsx`;
-    XLSX.writeFile(wb, fname);
-    showToast('Excel report exported ✓');
+    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    await shareBlobOrDownload(blob, fname, 'kama Mobile APP — Excel Report');
   } catch (err) {
     await appAlert('Failed to export Excel:\n' + err.message, 'Export Error');
   } finally {
@@ -972,17 +1015,69 @@ async function exportPoXlsx() {
   }
 }
 
-function exportPoCsv() {
+async function exportMissingSapRequest() {
+  const missing = STATE.poRows.filter(r => String(r.Status || '').startsWith('GEN'));
+  if (missing.length === 0) {
+    showToast('All items already have SAP codes ✓');
+    return;
+  }
+  const wantExcel = await appConfirm(
+    `Found ${missing.length} item(s) without a SAP code.\n\nChoose "Excel (.xlsx)" to share/save the coding request sheet, or "WhatsApp Text" for a quick chat message.`,
+    { title: '🛠️ Missing SAP Code Request', confirmText: '📊 Excel (.xlsx)', cancelText: '💬 WhatsApp Text' }
+  );
+  if (!wantExcel) {
+    const txt = buildMissingSapSummary(STATE.poRows, STATE.poSourceName);
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'SAP Master Data Request', text: txt });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+    await copyText(txt, `Copied ${missing.length} missing SAP item(s) ✓`);
+    return;
+  }
+  setLoading(true, 'Building Missing SAP Excel...');
+  try {
+    const XLSX = await ensureXlsx();
+    const headers = ['#', 'PO SN', 'Status', 'CAD Type', 'Line', 'W1', 'W2', 'H', 'TH', 'R', 'L', '+Cover', 'Finish', 'Qty', 'Suggested SAP Name (40-char)', 'Len', 'Client Description'];
+    const aoa = [headers];
+    for (const r of missing) {
+      const est = estimateRowMetrics(r);
+      aoa.push([
+        r.LineNo, r.PoSn || '', statusLabel(r.Status), r.CadType || '', r.LineType || '',
+        r.W1 || '', r.W2 || '', r.H || '', r.TH || '', r.R || '', r.L || '',
+        r.WithCover ? `Yes (${fmtNum(r.CoverTH)})` : 'No',
+        formatFinishDisplay(r.Finish), r.QtyText || '',
+        est ? est.sapName : '', est ? est.sapLen : '', r.ClientDesc || ''
+      ]);
+    }
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols'] = [
+      { wch: 5 }, { wch: 7 }, { wch: 14 }, { wch: 10 }, { wch: 8 }, { wch: 6 }, { wch: 6 }, { wch: 6 },
+      { wch: 6 }, { wch: 6 }, { wch: 7 }, { wch: 10 }, { wch: 13 }, { wch: 9 }, { wch: 42 }, { wch: 5 }, { wch: 40 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Missing SAP Codes');
+    const fname = `Missing_SAP_${(STATE.poSourceName || 'Mobile').replace(/[^\w\-]/g, '_')}.xlsx`;
+    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    await shareBlobOrDownload(blob, fname, 'Missing SAP Codes Request');
+  } catch (err) {
+    await appAlert('Failed to export:\n' + err.message, 'Export Error');
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function exportPoCsv() {
   if (STATE.poRows.length === 0) return;
   const aoa = buildExportRowsAoa();
   const csv = '\uFEFF' + aoa.map(row => row.map(escapeCsvCell).join(',')).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `PO_Report_${(STATE.poSourceName || 'Mobile').replace(/[^\w\-]/g, '_')}.csv`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-  showToast('CSV exported ✓');
+  const fname = `PO_Report_${(STATE.poSourceName || 'Mobile').replace(/[^\w\-]/g, '_')}.csv`;
+  await shareBlobOrDownload(blob, fname, 'kama Mobile APP — CSV Report');
 }
 
 
@@ -1012,39 +1107,225 @@ async function shareWhatsAppSummary() {
   await copyText(txt, 'WhatsApp summary copied — paste in chat ✓');
 }
 
-// ---------------- Order History Modal ----------------
-async function openHistoryModal() {
+// ---------------- Smart Order History Modal (100 items, Search, Status, Notes, Cloud Sync) ----------------
+const HIST_STATUS_BADGE = {
+  draft: 'b-info',
+  sent: 'b-warn',
+  approved: 'b-ok',
+  rejected: 'b-bad'
+};
+
+async function renderHistoryList() {
   const list = await getOrderHistory();
   const box = $('histList');
-  if (list.length === 0) {
-    box.innerHTML = `<div class="empty-state" style="padding:18px;">No saved orders in history yet.<br>Orders are auto-saved when loading a new order or via the Save button above.</div>`;
-  } else {
-    box.innerHTML = list.map(it => {
-      const dt = it.savedAt ? new Date(it.savedAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '';
-      return `<div class="hist-item">
-        <div class="hist-top">
-          <span class="hist-name">${escHtml(it.name)}</span>
-          <span class="muted">${escHtml(dt)}</span>
-        </div>
-        <div class="po-specs" style="margin:0;">
-          <span class="spec-tag">${it.total} items</span>
-          <span class="spec-tag sap">Matched: ${it.matched}</span>
-          <span class="spec-tag type">Missing: ${it.missing}</span>
-        </div>
-        <div class="btn-row">
-          <button type="button" class="btn btn-xs btn-sky" data-action="hist-load" data-id="${escHtml(it.id)}">📂 Open</button>
-          <button type="button" class="btn btn-xs btn-red" data-action="hist-del" data-id="${escHtml(it.id)}">🗑️ Delete</button>
-        </div>
-      </div>`;
-    }).join('');
+  if (!box) return;
+  const q = ($('histSearch') ? $('histSearch').value : '').trim().toLowerCase();
+  const stFlt = STATE.histFilterStatus || 'ALL';
+  const filtered = list.filter(it => {
+    const st = it.status || 'draft';
+    if (stFlt !== 'ALL' && st !== stFlt) return false;
+    if (q) {
+      const hay = `${it.name || ''} ${it.notes || ''} ${st}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+  if (filtered.length === 0) {
+    box.innerHTML = `<div class="empty-state" style="padding:18px;">${escHtml(t('noItemsHist'))}</div>`;
+    return;
   }
+  box.innerHTML = filtered.map(it => {
+    const st = it.status || 'draft';
+    const dt = (it.updatedAt || it.savedAt) ? new Date(it.updatedAt || it.savedAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const syncIcon = it.synced ? '☁️' : '📱';
+    return `<div class="hist-item">
+      <div class="hist-top">
+        <span class="hist-name">${syncIcon} ${escHtml(it.name)}</span>
+        <span class="muted">${escHtml(dt)}</span>
+      </div>
+      <div class="po-specs" style="margin:0; align-items:center;">
+        <span class="spec-tag">${it.total} items</span>
+        <span class="spec-tag sap">Matched: ${it.matched}</span>
+        <span class="spec-tag type">Missing: ${it.missing}</span>
+        <span class="badge ${HIST_STATUS_BADGE[st] || 'b-info'}">${escHtml(st.toUpperCase())}</span>
+      </div>
+      ${it.notes ? `<div class="hist-notes">${escHtml(it.notes)}</div>` : ''}
+      <div class="btn-row" style="align-items:center;">
+        <select class="hist-st-sel" data-action="hist-status" data-id="${escHtml(it.id)}" aria-label="Order status">
+          <option value="draft" ${st === 'draft' ? 'selected' : ''}>Draft</option>
+          <option value="sent" ${st === 'sent' ? 'selected' : ''}>Sent</option>
+          <option value="approved" ${st === 'approved' ? 'selected' : ''}>Approved</option>
+          <option value="rejected" ${st === 'rejected' ? 'selected' : ''}>Rejected</option>
+        </select>
+        <button type="button" class="btn btn-xs btn-sky" data-action="hist-load" data-id="${escHtml(it.id)}">📂 Open</button>
+        <button type="button" class="btn btn-xs" data-action="hist-edit" data-id="${escHtml(it.id)}">✏️ Edit</button>
+        <button type="button" class="btn btn-xs btn-red" data-action="hist-del" data-id="${escHtml(it.id)}">🗑️</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function openHistoryModal() {
+  document.querySelectorAll('#histStatusChips [data-hist-st]').forEach(c => {
+    c.classList.toggle('active', c.dataset.histSt === (STATE.histFilterStatus || 'ALL'));
+  });
+  await renderHistoryList();
   openModal('mdlHistory');
 }
 
-async function autoArchiveCurrentOrder() {
-  if (STATE.poRows.length > 0) {
-    try { await saveOrderToHistory(STATE.poSourceName, STATE.poRows); } catch {}
+async function syncOrdersWithCloud(quiet = false) {
+  if (!STATE.activeUserUid || !navigator.onLine) {
+    if (!quiet) showToast('Connect to internet to sync cloud orders.');
+    return;
   }
+  try {
+    const localList = await getOrderHistory();
+    const cloudList = await fetchCloudOrders();
+    const map = new Map();
+    for (const c of cloudList) map.set(c.id, c);
+    const toPush = [];
+    for (const l of localList) {
+      const existing = map.get(l.id);
+      if (!existing) {
+        map.set(l.id, l);
+        toPush.push(l);
+      } else {
+        const lTs = Date.parse(l.updatedAt || l.savedAt || 0) || 0;
+        const cTs = Date.parse(existing.updatedAt || existing.savedAt || 0) || 0;
+        if (lTs > cTs) {
+          map.set(l.id, l);
+          toPush.push(l);
+        }
+      }
+    }
+    let pushed = 0;
+    for (const item of toPush.slice(0, 20)) {
+      try {
+        await syncOrderToCloud(item);
+        map.set(item.id, { ...item, synced: true });
+        pushed++;
+      } catch {}
+    }
+    await replaceOrderHistory([...map.values()]);
+    if (!quiet) showToast(`Cloud synced ✓ (${map.size} order(s), ${pushed} uploaded)`);
+    if ($('mdlHistory')?.classList.contains('open')) await renderHistoryList();
+  } catch (err) {
+    if (!quiet) showToast(formatFirebaseError(err));
+  }
+}
+
+async function autoArchiveCurrentOrder() {
+  if (STATE.poRows.length > 0 && STATE.activeUserUid) {
+    try {
+      const { entry } = await saveOrderToHistory(STATE.poSourceName, STATE.poRows);
+      if (entry && navigator.onLine) {
+        syncOrderToCloud(entry).then(() => updateOrderHistoryMeta(entry.id, { synced: true })).catch(() => {});
+      }
+    } catch {}
+  }
+}
+
+// ---------------- Centralized Company SAP Database Sync ----------------
+async function checkCompanyDbUpdates() {
+  if (!navigator.onLine || !STATE.activeUserUid) return;
+  try {
+    const meta = await fetchCompanyDatabaseMeta();
+    STATE.companyDbMeta = meta;
+    const banner = $('dbUpdateBanner');
+    const lblAdmin = $('lblAdminDbStatus');
+    if (meta && meta.count) {
+      const dt = meta.updatedAt ? new Date(meta.updatedAt).toLocaleDateString('en-GB') : '';
+      if (lblAdmin) lblAdmin.textContent = `Cloud: ${meta.count} (${dt})`;
+      const localVer = Number(await idbGet('db_cloud_ver').catch(() => 0)) || 0;
+      if (banner && Number(meta.version || 0) > localVer) {
+        $('lblDbUpdateMsg').textContent = `☁️ New Company DB ready: ${meta.count} items (${dt})`;
+        banner.hidden = false;
+      } else if (banner) {
+        banner.hidden = true;
+      }
+    } else if (lblAdmin) {
+      lblAdmin.textContent = 'Not published yet';
+    }
+  } catch {}
+}
+
+async function pullCompanyDatabase() {
+  if (!navigator.onLine) { showToast('Offline — connect to internet first.'); return; }
+  setLoading(true, 'Downloading Company SAP Database...', 'Connecting...');
+  try {
+    const { meta, items } = await downloadCompanyDatabase(msg => {
+      if ($('loadingSub')) $('loadingSub').textContent = msg;
+    });
+    STATE.dbItems = items;
+    STATE.dbFileName = meta.fileName || 'Company_DB.xlsx';
+    STATE.dbStats = meta.stats || null;
+    rebuildDbIndexAndEnsureHay();
+    await idbSet('db_items', items);
+    await idbSet('db_name', STATE.dbFileName);
+    await idbSet('db_stats', STATE.dbStats);
+    await idbSet('db_cloud_ver', Number(meta.version || Date.now()));
+    if ($('dbUpdateBanner')) $('dbUpdateBanner').hidden = true;
+    updateTopDbBadge();
+    resetDbFilters();
+    if (STATE.poRows.length > 0) rematchAll(false);
+    haptic(15);
+    showToast(`Synced ${items.length} SAP items from Company Cloud ✓`);
+  } catch (err) {
+    await appAlert('Could not download company database:\n' + formatFirebaseError(err), 'Cloud DB Sync');
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function publishLocalDatabaseToCompany() {
+  if (STATE.dbItems.length === 0) {
+    showToast('Load Data Base.xlsx in Database tab first.');
+    return;
+  }
+  const ok = await appConfirm(
+    `Publish ${STATE.dbItems.length} SAP items ("${STATE.dbFileName || 'Data Base.xlsx'}") to all company employees?`,
+    { title: '☁️ Publish Company DB', confirmText: 'Publish Now', cancelText: 'Cancel' }
+  );
+  if (!ok) return;
+  setLoading(true, 'Publishing Company Database...', 'Preparing chunks...');
+  try {
+    const meta = await publishCompanyDatabase(STATE.dbItems, STATE.dbFileName, STATE.dbStats, msg => {
+      if ($('loadingSub')) $('loadingSub').textContent = msg;
+    });
+    await idbSet('db_cloud_ver', Number(meta.version || Date.now()));
+    if ($('lblAdminDbStatus')) $('lblAdminDbStatus').textContent = `Cloud: ${meta.count} (Just now)`;
+    haptic(20);
+    showToast(`Published ${meta.count} items to all users ✓`);
+  } catch (err) {
+    await appAlert('Publish failed:\n' + formatFirebaseError(err), 'Publish Error');
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ---------------- Web Share Target Inbox (Android WhatsApp -> App) ----------------
+async function checkSharedInboxFile() {
+  if (!('caches' in window)) return;
+  try {
+    const inbox = await caches.open('kama-share-inbox');
+    const resp = await inbox.match('./__shared_file__');
+    if (!resp) return;
+    const rawName = decodeURIComponent(resp.headers.get('X-File-Name') || 'shared_file');
+    const mime = resp.headers.get('Content-Type') || 'application/octet-stream';
+    const blob = await resp.blob();
+    await inbox.delete('./__shared_file__');
+    const file = new File([blob], rawName, { type: mime });
+    switchTab('po');
+    if (/\.(xlsx|xls|csv)$/i.test(rawName)) {
+      await handlePoExcelUpload({ target: { files: [file], value: '' } });
+    } else {
+      await handlePoPdfUpload({ target: { files: [file], value: '' } });
+    }
+    if (history.replaceState) {
+      const cleanUrl = window.location.pathname + window.location.hash;
+      history.replaceState({}, '', cleanUrl);
+    }
+  } catch {}
 }
 
 // ---------------- File Upload Handlers ----------------
@@ -2097,7 +2378,7 @@ function bindEvents() {
   document.querySelectorAll('[data-close-modal]').forEach(btn => {
     btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
   });
-  ['mdlExport', 'mdlPaste', 'mdlEditRow', 'mdlBulk', 'mdlHistory', 'mdlDev'].forEach(id => {
+  ['mdlExport', 'mdlPaste', 'mdlEditRow', 'mdlBulk', 'mdlHistory', 'mdlDev', 'mdlAccount', 'mdlSetRecovery', 'mdlRefGuide'].forEach(id => {
     $(id).addEventListener('click', e => {
       if (e.target === e.currentTarget) closeModal(id);
     });
@@ -2113,6 +2394,7 @@ function bindEvents() {
   $('inpDbFile').addEventListener('change', handleDbUpload);
   $('inpPoExcel').addEventListener('change', handlePoExcelUpload);
   $('inpPoPdf').addEventListener('change', handlePoPdfUpload);
+  $('inpPoCamera')?.addEventListener('change', handlePoPdfUpload);
 
   // Tab 1 Buttons
   $('btnOpenPaste').addEventListener('click', () => {
@@ -2126,10 +2408,51 @@ function bindEvents() {
     if (STATE.poRows.length > 0) openModal('mdlExport');
   });
   $('btnExpXlsx').addEventListener('click', () => { closeModal('mdlExport'); exportPoXlsx(); });
+  $('btnExpMissingSap')?.addEventListener('click', () => { closeModal('mdlExport'); exportMissingSapRequest(); });
+  $('btnExportMissingSap')?.addEventListener('click', exportMissingSapRequest);
   $('btnExpCsv').addEventListener('click', () => { closeModal('mdlExport'); exportPoCsv(); });
   $('btnShareWa').addEventListener('click', () => { closeModal('mdlExport'); shareWhatsAppSummary(); });
   $('btnPrintPo').addEventListener('click', () => { closeModal('mdlExport'); setTimeout(() => window.print(), 120); });
   $('btnCopyAllSap').addEventListener('click', copyAllMatchedSapCodes);
+  $('btnCopyBom')?.addEventListener('click', () => {
+    const bom = estimateOrderAccessories(STATE.poRows);
+    if (!bom.hasItems) return;
+    const txt = `Approx. BOM — ${STATE.poSourceName || 'Order'}\nSplice Plates: ${bom.splicePlates}\nBolts & Nuts (sets): ${bom.boltsSets}\nSupport Brackets (~1.5m): ${bom.supportBrackets}\nCover Clamps: ${bom.coverClamps}\n(Site estimate — verify against spec)`;
+    copyText(txt, 'BOM estimate copied ✓');
+  });
+  $('btnPullCompanyDb')?.addEventListener('click', pullCompanyDatabase);
+  $('btnBannerPullDb')?.addEventListener('click', pullCompanyDatabase);
+  $('btnPublishCompanyDb')?.addEventListener('click', publishLocalDatabaseToCompany);
+  $('btnOpenRefGuide')?.addEventListener('click', () => openModal('mdlRefGuide'));
+
+  // Bilingual AR / EN toggle (header + auth overlay)
+  const toggleLang = () => {
+    const next = getLang() === 'ar' ? 'en' : 'ar';
+    applyLanguage(next);
+    setGlobalLang(next);
+    const submitBtn = $('btnAuthSubmit');
+    if (submitBtn) {
+      const isUp = $('btnAuthModeUp')?.classList.contains('active');
+      submitBtn.textContent = (isUp ? t('createAccount', 'Create Account') : t('signIn', 'Sign In')) + ' →';
+    }
+    STATE.prefs.lang = next;
+    savePrefs(STATE.prefs);
+    if (STATE.activeUserUid && navigator.onLine) saveCloudPrefs(STATE.prefs).catch(() => {});
+  };
+  $('btnLang')?.addEventListener('click', toggleLang);
+  $('btnAuthLang')?.addEventListener('click', toggleLang);
+
+  // Password visibility eye toggle delegation
+  document.addEventListener('click', e => {
+    const eye = e.target.closest('[data-toggle-pass]');
+    if (!eye) return;
+    const inp = $(eye.dataset.togglePass);
+    if (!inp) return;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    eye.textContent = show ? '🙈' : '👁️';
+    eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+  });
 
   // Defaults (smart rematch preserves explicit PO values!)
   ['defFin', 'defR', 'defL', 'defCovTh'].forEach(id => {
@@ -2247,37 +2570,6 @@ function bindEvents() {
     else if (act === 'accept-alt') acceptSuggestedAlternative(idx);
     else if (act === 'po-load-more') { STATE.poLimit += 60; renderPoListOnly(); }
   });
-  const updateRowPriceFromInput = target => {
-    const pAct = target.dataset.priceAction;
-    if (!pAct) return;
-    const idx = Number(target.dataset.idx);
-    const r = STATE.poRows[idx];
-    if (!r) return;
-    const card = target.closest('.po-card');
-    const qtyInp = card ? card.querySelector('[data-price-action="qty-num"]') : null;
-    const unitSel = card ? card.querySelector('[data-price-action="qty-unit"]') : null;
-    const prInp = card ? card.querySelector('[data-price-action="unit-price"]') : null;
-
-    const qNum = qtyInp ? Math.max(0, parseNum(qtyInp.value)) : parseQtyNumber(r.QtyText);
-    const uStr = unitSel ? unitSel.value : detectQtyUnit(r.QtyText);
-    r.QtyText = qNum > 0 ? `${fmtNum(qNum)} ${uStr}` : '';
-    r.UnitPrice = prInp ? Math.max(0, parseNum(prInp.value)) : 0;
-
-    const pr = computeRowPricing(r);
-    const totEl = card ? card.querySelector(`[data-line-total="${idx}"]`) : null;
-    if (totEl) totEl.textContent = `= ${pr.lineTotal.toFixed(2)} EGP`;
-    const qtyBadge = card ? card.querySelector('[data-action="edit-qty"]') : null;
-    if (qtyBadge) qtyBadge.textContent = r.QtyText || '';
-    renderOrderTotalsBar();
-    schedulePersistPo();
-  };
-
-  $('poList').addEventListener('input', e => {
-    if (e.target.dataset.priceAction === 'qty-num' || e.target.dataset.priceAction === 'unit-price') {
-      updateRowPriceFromInput(e.target);
-    }
-  });
-
   $('poList').addEventListener('change', e => {
     if (e.target.dataset.action === 'toggle-sel') {
       const idx = Number(e.target.dataset.idx);
@@ -2285,8 +2577,6 @@ function bindEvents() {
         STATE.poRows[idx].Selected = e.target.checked;
         schedulePersistPo();
       }
-    } else if (e.target.dataset.priceAction) {
-      updateRowPriceFromInput(e.target);
     }
   });
 
@@ -2296,12 +2586,42 @@ function bindEvents() {
   $('btnSaveEditRow').addEventListener('click', saveEditedRow);
   $('btnDelEditRow').addEventListener('click', deleteEditedRow);
 
-  // Order History Modal
+  // Smart Order History Modal
   $('btnSaveCurToHist').addEventListener('click', async () => {
     if (STATE.poRows.length === 0) { showToast('No active order to save'); return; }
-    await saveOrderToHistory(STATE.poSourceName, STATE.poRows);
-    showToast('Saved to History ✓');
-    openHistoryModal();
+    const { entry } = await saveOrderToHistory(STATE.poSourceName, STATE.poRows);
+    if (entry && navigator.onLine && STATE.activeUserUid) {
+      try {
+        await syncOrderToCloud(entry);
+        await updateOrderHistoryMeta(entry.id, { synced: true });
+        showToast('Saved & synced to cloud ✓');
+      } catch {
+        showToast('Saved locally (cloud sync unavailable)');
+      }
+    } else {
+      showToast('Saved to History ✓');
+    }
+    haptic(12);
+    await renderHistoryList();
+  });
+  $('btnSyncCloudOrders')?.addEventListener('click', () => syncOrdersWithCloud(false));
+  $('histSearch')?.addEventListener('input', () => renderHistoryList());
+  $('histStatusChips')?.addEventListener('click', e => {
+    const chip = e.target.closest('[data-hist-st]');
+    if (!chip) return;
+    STATE.histFilterStatus = chip.dataset.histSt;
+    document.querySelectorAll('#histStatusChips [data-hist-st]').forEach(c => c.classList.toggle('active', c === chip));
+    renderHistoryList();
+  });
+  $('histList').addEventListener('change', async e => {
+    const sel = e.target.closest('[data-action="hist-status"]');
+    if (!sel) return;
+    const id = sel.dataset.id;
+    const { entry } = await updateOrderHistoryMeta(id, { status: sel.value, synced: false });
+    if (entry && navigator.onLine && STATE.activeUserUid) {
+      syncOrderToCloud(entry).then(() => updateOrderHistoryMeta(id, { synced: true })).catch(() => {});
+    }
+    renderHistoryList();
   });
   $('histList').addEventListener('click', async e => {
     const btn = e.target.closest('[data-action]');
@@ -2320,10 +2640,25 @@ function bindEvents() {
         syncPoDataChanged(true);
         showToast(`Loaded "${found.name}" ✓`);
       }
+    } else if (btn.dataset.action === 'hist-edit') {
+      const list = await getOrderHistory();
+      const found = list.find(x => x.id === id);
+      if (!found) return;
+      const newName = window.prompt('Order name:', found.name || '');
+      if (newName === null) return;
+      const newNotes = window.prompt('Notes (optional):', found.notes || '');
+      if (newNotes === null) return;
+      const { entry } = await updateOrderHistoryMeta(id, { name: newName.trim() || found.name, notes: newNotes.trim(), synced: false });
+      if (entry && navigator.onLine && STATE.activeUserUid) {
+        syncOrderToCloud(entry).then(() => updateOrderHistoryMeta(id, { synced: true })).catch(() => {});
+      }
+      renderHistoryList();
+      showToast('Order updated ✓');
     } else if (btn.dataset.action === 'hist-del') {
       if (!await appConfirm('Delete this saved order?', { title: 'Delete Order', confirmText: 'Delete', cancelText: 'Cancel', danger: true })) return;
       await deleteOrderFromHistory(id);
-      openHistoryModal();
+      if (navigator.onLine && STATE.activeUserUid) deleteOrderFromCloud(id).catch(() => {});
+      renderHistoryList();
     }
   });
 
@@ -2624,9 +2959,7 @@ function renderRegisteredUsers() {
     }
 
     const recMask = maskEmailForAdmin(u.recoveryEmail);
-    const recHtml = recMask
-      ? ` • Recovery: ${escHtml(recMask)}`
-      : (!isMain ? ' • <span class="rec-missing">⚠️ No recovery email</span>' : '');
+    const recHtml = recMask ? ` • Recovery: ${escHtml(recMask)}` : '';
     return `<div class="user-row ${isBlk ? 'blocked' : ''}">
       <div class="user-meta">
         <div class="user-head">
@@ -2647,6 +2980,11 @@ function renderResetRequests() {
   const reqs = Array.isArray(STATE.resetRequests) ? STATE.resetRequests : [];
   const pendingCnt = reqs.filter(r => r.status === 'pending').length;
   if (cntEl) cntEl.textContent = String(pendingCnt);
+  const navBadge = $('lblNavAdminBadge');
+  if (navBadge) {
+    navBadge.textContent = pendingCnt > 99 ? '99+' : String(pendingCnt);
+    navBadge.hidden = pendingCnt <= 0;
+  }
 
   if (reqs.length === 0) {
     listEl.innerHTML = '<div class="muted" style="padding:8px;">No password reset requests.</div>';
@@ -2676,6 +3014,45 @@ function renderResetRequests() {
       </div>
     </div>`;
   }).join('');
+}
+
+async function applyAuthenticatedUserStorage(uid) {
+  setActiveStorageUser(uid);
+  STATE.activeUserUid = uid;
+  STATE.prefs = loadPrefs();
+  applyTheme(STATE.prefs.theme);
+  applyLanguage(STATE.prefs.lang || getGlobalLang());
+  $('defFin').value = STATE.prefs.defFin || 'HDG50';
+  $('defR').value = String(STATE.prefs.defR || 200);
+  $('defL').value = String(STATE.prefs.defL || 3000);
+  $('defCovTh').value = String(STATE.prefs.defCovTh || 0);
+  STATE.coverMode = STATE.prefs.coverMode || 'AUTO';
+  document.querySelectorAll('#covModeGroup .seg-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === STATE.coverMode);
+  });
+  updateDefaultsSummary();
+  const { rows, sourceName } = await loadCurrentPo();
+  STATE.poRows = rows;
+  STATE.poSourceName = sourceName;
+  STATE.undoStack = [];
+  syncPoDataChanged(true);
+  if (!window.location.hash && STATE.prefs.lastTab) {
+    switchTab(STATE.prefs.lastTab);
+  }
+  // Background: pull cloud prefs, sync orders, check centralized company DB & shared WhatsApp file
+  if (navigator.onLine) {
+    fetchCloudPrefs().then(cp => {
+      if (cp) {
+        STATE.prefs = { ...STATE.prefs, ...cp };
+        savePrefs(STATE.prefs);
+        applyTheme(STATE.prefs.theme);
+        applyLanguage(STATE.prefs.lang || 'en');
+      }
+    }).catch(() => {});
+    syncOrdersWithCloud(true).catch(() => {});
+    checkCompanyDbUpdates().catch(() => {});
+  }
+  checkSharedInboxFile().catch(() => {});
 }
 
 async function loadResetRequests() {
@@ -2736,6 +3113,7 @@ function applyAuthStateUi(state) {
 
   if (state.status === 'authenticated') {
     const labelEmail = state.email || (state.user && state.user.email) || 'Company User';
+    const uid = (state.user && state.user.uid) || labelEmail;
     const providers = (state.user && Array.isArray(state.user.providerData)) ? state.user.providerData : [];
     STATE.userEmail = labelEmail;
     STATE.recoveryEmail = String(state.recoveryEmail || '');
@@ -2749,6 +3127,9 @@ function applyAuthStateUi(state) {
     }
     signOutBtn.title = `Sign out (${labelEmail})`;
     applyAdminVisibility(state.isAdmin);
+    if (STATE.activeUserUid !== uid) {
+      applyAuthenticatedUserStorage(uid).catch(() => {});
+    }
     if (state.isAdmin) {
       loadRegisteredUsers();
       loadResetRequests();
@@ -2756,13 +3137,21 @@ function applyAuthStateUi(state) {
     return;
   }
 
+  setActiveStorageUser('anon');
+  STATE.activeUserUid = '';
+  STATE.poRows = [];
+  STATE.poSourceName = '';
+  STATE.undoStack = [];
   STATE.userEmail = '';
   STATE.recoveryEmail = '';
   STATE.userHasPasswordProvider = false;
   STATE.editingRecoveryUser = null;
+  const navBadge = $('lblNavAdminBadge');
+  if (navBadge) navBadge.hidden = true;
   closeModal('mdlAccount');
   closeModal('mdlSetRecovery');
   applyAdminVisibility(false);
+  syncPoDataChanged(true);
   signOutBtn.hidden = true;
   if (accountBtn) accountBtn.hidden = true;
   overlay.hidden = false;
@@ -2790,7 +3179,7 @@ function setupAuthGate() {
     $('authNameWrap').hidden = !isUp;
     $('authRecoveryWrap').hidden = !isUp;
     $('btnAuthForgot').hidden = isUp;
-    $('btnAuthSubmit').textContent = isUp ? 'Create Account →' : 'Sign In →';
+    $('btnAuthSubmit').textContent = (isUp ? t('createAccount', 'Create Account') : t('signIn', 'Sign In')) + ' →';
     $('authPass').setAttribute('autocomplete', isUp ? 'new-password' : 'current-password');
     $('authResetHelp').hidden = true;
     setAuthMsg('');
@@ -2799,7 +3188,7 @@ function setupAuthGate() {
   $('btnAuthModeIn').addEventListener('click', () => setAuthMode('in'));
   $('btnAuthModeUp').addEventListener('click', () => setAuthMode('up'));
 
-  // 1) Email + Password Sign In or Create Account (required personal recovery email)
+  // 1) Email + Password Sign In or Create Account (optional personal recovery email)
   const submitAuth = async () => {
     const email = $('authEmail').value.trim();
     const pass = $('authPass').value;
@@ -3205,6 +3594,8 @@ function setupAuthGate() {
 
 async function init() {
   applyTheme(STATE.prefs.theme);
+  applyLanguage(getGlobalLang());
+  if ($('btnAuthSubmit')) $('btnAuthSubmit').textContent = t('signIn', 'Sign In') + ' →';
   populateCatalogControls();
   applyAdminVisibility(false);
   setupAuthGate();
@@ -3233,24 +3624,18 @@ async function init() {
   applyTabFromUrl();
   window.addEventListener('hashchange', applyTabFromUrl);
 
-  // Restore offline DB & auto-saved PO from IndexedDB
+  // Restore shared offline SAP DB (per-user POs load strictly after sign-in!)
   try {
-    const [savedDb, savedNm, savedStats, savedPo, savedSrc] = await Promise.all([
+    const [savedDb, savedNm, savedStats] = await Promise.all([
       idbGet('db_items'),
       idbGet('db_name'),
-      idbGet('db_stats'),
-      idbGet('po_rows'),
-      idbGet('po_source')
+      idbGet('db_stats')
     ]);
     if (Array.isArray(savedDb) && savedDb.length > 0) {
       STATE.dbItems = savedDb;
       STATE.dbFileName = savedNm || 'Data Base.xlsx';
       STATE.dbStats = savedStats || null;
       rebuildDbIndexAndEnsureHay();
-    }
-    if (Array.isArray(savedPo) && savedPo.length > 0) {
-      STATE.poRows = savedPo;
-      STATE.poSourceName = savedSrc || '';
     }
   } catch {}
 

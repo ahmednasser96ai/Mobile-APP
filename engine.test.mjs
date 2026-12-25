@@ -20,7 +20,9 @@ import {
   parseQtyPieces,
   estimateRowMetrics,
   estimateOrderTotals,
+  estimateOrderAccessories,
   buildWhatsAppSummary,
+  buildMissingSapSummary,
   stripForDesktopJson,
   validateAndNormalizePoJson,
   generateSecurePassword,
@@ -330,7 +332,7 @@ test('v1.0.0: stripForDesktopJson sets typed defaults & version/Gist config are 
   assert.strictEqual(stripped[0].HasHardBlock, false);
   assert.strictEqual(stripped[0].W1, 0);
   assert.strictEqual(stripped[0].SapMain, '');
-  assert.equal(APP_VERSION, '4.0.0');
+  assert.equal(APP_VERSION, '4.1.0');
   assert.equal(DEFAULT_GIST_CONFIG.user, '');
   assert.equal(DEFAULT_GIST_CONFIG.id, '');
 });
@@ -417,3 +419,61 @@ test('v1.0.12: STEEL is not read as TEE, and database style descriptions keep th
   assert.equal(parseSingleOrderLine(1, 'Threaded Rod M12 Material: Galvanized steel', '10 Pcs', {}, DEFS).CadType, 'HARDWARE');
   assert.equal(parseSingleOrderLine(1, 'PRE Vertical Elbow in-side Cable Tray,90', '1 ea', {}, DEFS).CadType, 'VIE');
 });
+
+test('v4.1.0: estimateOrderAccessories computes splice plates, bolts, supports, and cover clamps with zero pricing', () => {
+  const rows = [
+    { CadType: 'ST', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, L: 3000, QtyText: '12 M', WithCover: true },
+    { CadType: 'HE', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, R: 200, QtyText: '2 Pcs', WithCover: true },
+    { CadType: 'HT', LineType: 'TRAY', W1: 300, W2: 300, H: 100, TH: 1.5, R: 200, QtyText: '1 Pcs', WithCover: false },
+    { CadType: 'HC', LineType: 'TRAY', W1: 300, W2: 300, H: 100, TH: 1.5, R: 200, QtyText: '1 Pcs', WithCover: false },
+    { CadType: 'HARDWARE', LineType: 'TRAY', W1: 0, H: 0, TH: 0, QtyText: '10 Pcs', WithCover: false }
+  ];
+  const bom = estimateOrderAccessories(rows);
+  // ST: 4 pcs (12m -> 3 joints, 16 cover clamps)
+  // HE: 2 pcs (4 joints, 4 cover clamps)
+  // HT: 1 pc (3 joints)
+  // HC: 1 pc (4 joints) => total joints = 14 -> splicePlates = 28, boltsSets = 112
+  assert.equal(bom.hasItems, true);
+  assert.equal(bom.straightPcs, 4);
+  assert.equal(bom.straightMeters, 12);
+  assert.equal(bom.fittingPcs, 4);
+  assert.equal(bom.coverPcs, 6);
+  assert.equal(bom.splicePlates, 28);
+  assert.equal(bom.boltsSets, 112);
+  assert.equal(bom.supportBrackets, 8);
+  assert.equal(bom.coverClamps, 20);
+  // Ensure zero price-related keys
+  for (const k of Object.keys(bom)) {
+    assert.ok(!/price|cost|egp|vat|total/i.test(k), `Unexpected pricing key: ${k}`);
+  }
+});
+
+test('v4.1.0: buildMissingSapSummary includes only GEN* rows with suggested SAP names and zero pricing', () => {
+  const rows = [
+    { PoSn: '1', LineNo: 1, Status: 'EXACT MATCH', CadType: 'ST', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, L: 3000, Finish: 'HDG50', QtyText: '3 M', SapMain: '100001' },
+    { PoSn: '2', LineNo: 2, Status: 'GEN CAD', CadType: 'ST', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, L: 3000, Finish: 'HDG50', QtyText: '6 M', SapMain: '' },
+    { PoSn: '3', LineNo: 3, Status: 'GEN COVER', CadType: 'HE', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, R: 200, WithCover: true, CoverTH: 1.25, Finish: 'HDG50', QtyText: '2 Pcs', SapMain: '100002' },
+    { PoSn: '4', LineNo: 4, Status: 'DIFF FINISH', CadType: 'ST', LineType: 'TRAY', W1: 400, H: 100, TH: 1.5, L: 3000, Finish: 'HDG50', QtyText: '3 M', SapMain: '' }
+  ];
+  const txt = buildMissingSapSummary(rows, 'PO-99');
+  assert.match(txt, /Items needing new SAP code: \*2\*/);
+  assert.match(txt, /#2: ST/);
+  assert.match(txt, /HDG ST W300 H100 TH1\.5 L3000 50 M/);
+  assert.match(txt, /#3: HE/);
+  assert.doesNotMatch(txt, /#1:/);
+  assert.doesNotMatch(txt, /#4:/);
+  assert.doesNotMatch(txt, /EGP|VAT|Pricing/i);
+
+  assert.equal(buildMissingSapSummary([rows[0]], 'PO-99'), '');
+});
+
+test('v4.1.0: buildWhatsAppSummary contains zero pricing terms (no EGP, VAT, or Pricing)', () => {
+  const rows = [
+    { PoSn: '1', LineNo: 1, Status: 'EXACT MATCH', CadType: 'ST', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, L: 3000, Finish: 'HDG50', QtyText: '10 M', SapMain: '100001', UnitPrice: 999 },
+    { PoSn: '2', LineNo: 2, Status: 'GEN CAD', CadType: 'HE', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, R: 200, Finish: 'HDG50', QtyText: '2 Pcs', SapMain: '' }
+  ];
+  const wa = buildWhatsAppSummary(rows, 'TestOrder');
+  assert.doesNotMatch(wa, /EGP|VAT|Pricing|999/i);
+  assert.match(wa, /100001/);
+});
+

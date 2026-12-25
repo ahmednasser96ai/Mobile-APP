@@ -1,10 +1,9 @@
 // ============================================================================
-// KAMA Mobile APP v4.0.0 — Email + Password Auth, Recovery Email & Plain-Text OTP Reset
+// KAMA Mobile APP v4.1.0 — Auth, Optional Recovery Email, OTP Reset & Cloud Sync
 // ============================================================================
 // 100% Free Firebase Spark Plan (No Credit Card / No Blaze / No IT Needed!)
 // - Every user has their own password (protects personal data per user).
-// - Required Personal Recovery Email (e.g. Gmail) guarantees instant resets
-//   bypassing Microsoft 365 filtering.
+// - Optional Personal Recovery Email (e.g. Gmail) as a backup alongside OTP.
 // - Optional FREE Google Apps Script Web App (server_setup/apps-script-reset.gs)
 //   runs under ahmed.nasser96.ai@gmail.com to send real Firebase reset links with
 //   Gmail DKIM/SPF signatures — zero credit card required!
@@ -316,9 +315,6 @@ export async function signUpCompanyUser(email, password, fullName, recoveryEmail
     throw new Error('Password must be at least 6 characters.');
   }
   const rec = normalizeEmail(recoveryEmail);
-  if (!isMainAdminEmail(e) && !rec) {
-    throw new Error('Please enter your personal recovery email (e.g. Gmail) so you can always reset your password.');
-  }
   if (rec && !isPersonalRecoveryEmail(rec)) {
     throw new Error(`Recovery email must be a personal email (e.g. Gmail), not @${ALLOWED_DOMAIN}.`);
   }
@@ -355,9 +351,6 @@ export async function updateMyRecoveryEmail(recoveryEmail) {
   const user = auth.currentUser;
   if (!user) throw new Error('You must be signed in.');
   const clean = normalizeEmail(recoveryEmail);
-  if (!isMainAdminEmail(user.email) && !clean) {
-    throw new Error('Please enter a personal recovery email (e.g. Gmail) so you can always reset your password.');
-  }
   if (clean && !isPersonalRecoveryEmail(clean)) {
     throw new Error(`Recovery email must be a personal email (e.g. Gmail), not @${ALLOWED_DOMAIN}.`);
   }
@@ -455,7 +448,7 @@ export async function submitPasswordResetRequest(email, note = '') {
   await addDoc(collection(db, 'password_reset_requests'), {
     email: e,
     status: 'pending',
-    note: String(note || 'Did not receive reset email').slice(0, 200),
+    note: String(note || 'Did not receive reset code').slice(0, 200),
     createdAt: new Date().toISOString()
   });
 }
@@ -525,4 +518,169 @@ export async function setUserRoleStatus(uid, role) {
 export async function deleteUserRecord(uid) {
   const ref = doc(db, 'users', uid);
   await deleteDoc(ref);
+}
+
+// ==================== PRIVATE PER-USER CLOUD SYNC (Spark Free Tier) ====================
+export async function syncOrderToCloud(entry) {
+  const user = auth.currentUser;
+  if (!user || !entry || !entry.id) return false;
+  const payload = {
+    id: entry.id,
+    name: String(entry.name || 'Order'),
+    savedAt: entry.savedAt || new Date().toISOString(),
+    updatedAt: entry.updatedAt || new Date().toISOString(),
+    status: entry.status || 'draft',
+    notes: String(entry.notes || '').slice(0, 500),
+    total: Number(entry.total) || 0,
+    matched: Number(entry.matched) || 0,
+    missing: Number(entry.missing) || 0,
+    rowsJson: JSON.stringify(entry.rows || [])
+  };
+  // Stay well below Firestore's 1 MiB document size limit
+  if (payload.rowsJson.length > 750000) {
+    throw new Error('Order is too large for single-document cloud sync (>750 KB). Saved locally.');
+  }
+  await setDoc(doc(db, 'users', user.uid, 'orders', entry.id), payload);
+  return true;
+}
+
+export async function deleteOrderFromCloud(orderId) {
+  const user = auth.currentUser;
+  if (!user || !orderId) return;
+  await deleteDoc(doc(db, 'users', user.uid, 'orders', orderId));
+}
+
+export async function fetchCloudOrders() {
+  const user = auth.currentUser;
+  if (!user) return [];
+  const snap = await getDocs(collection(db, 'users', user.uid, 'orders'));
+  const list = [];
+  snap.forEach(d => {
+    const data = d.data() || {};
+    let rows = [];
+    try { rows = JSON.parse(data.rowsJson || '[]'); } catch {}
+    list.push({
+      id: data.id || d.id,
+      name: data.name || 'Order',
+      savedAt: data.savedAt || '',
+      updatedAt: data.updatedAt || data.savedAt || '',
+      status: data.status || 'draft',
+      notes: data.notes || '',
+      total: Number(data.total) || rows.length,
+      matched: Number(data.matched) || 0,
+      missing: Number(data.missing) || 0,
+      synced: true,
+      rows: Array.isArray(rows) ? rows : []
+    });
+  });
+  return list;
+}
+
+export async function saveCloudPrefs(prefs) {
+  const user = auth.currentUser;
+  if (!user || !prefs) return;
+  await setDoc(doc(db, 'users', user.uid, 'state', 'prefs'), {
+    defFin: prefs.defFin || 'HDG50',
+    defR: Number(prefs.defR) || 200,
+    defL: Number(prefs.defL) || 3000,
+    defCovTh: Number(prefs.defCovTh) || 0,
+    coverMode: prefs.coverMode || 'AUTO',
+    theme: prefs.theme || 'auto',
+    lang: prefs.lang === 'ar' ? 'ar' : 'en',
+    updatedAt: new Date().toISOString()
+  }, { merge: true });
+}
+
+export async function fetchCloudPrefs() {
+  const user = auth.currentUser;
+  if (!user) return null;
+  const snap = await getDoc(doc(db, 'users', user.uid, 'state', 'prefs'));
+  return snap.exists() ? (snap.data() || null) : null;
+}
+
+// ==================== CENTRALIZED COMPANY SAP DATABASE (Chunked Firestore) ====================
+function compactDbRowForCloud(item) {
+  const out = {};
+  for (const [k, v] of Object.entries(item || {})) {
+    if (k.startsWith('_')) continue; // strip derivable _hay, _f, _scope caches
+    if (v === '' || v === null || v === undefined || v === false || v === 0) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+export async function fetchCompanyDatabaseMeta() {
+  const snap = await getDoc(doc(db, 'company_db', 'meta'));
+  return snap.exists() ? (snap.data() || null) : null;
+}
+
+export async function publishCompanyDatabase(items, fileName, stats, onProgress) {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Must be signed in as Admin.');
+  if (!Array.isArray(items) || items.length === 0) throw new Error('No database items to publish.');
+
+  const MAX_CHUNK_BYTES = 550000;
+  const chunks = [];
+  let cur = [];
+  let curLen = 2;
+  for (const it of items) {
+    const compact = compactDbRowForCloud(it);
+    const s = JSON.stringify(compact);
+    if (cur.length > 0 && curLen + s.length + 1 > MAX_CHUNK_BYTES) {
+      chunks.push(JSON.stringify(cur));
+      cur = [];
+      curLen = 2;
+    }
+    cur.push(compact);
+    curLen += s.length + 1;
+  }
+  if (cur.length > 0) chunks.push(JSON.stringify(cur));
+
+  const oldMeta = await fetchCompanyDatabaseMeta().catch(() => null);
+  const oldCount = oldMeta && Number(oldMeta.chunkCount) ? Number(oldMeta.chunkCount) : 0;
+
+  for (let i = 0; i < chunks.length; i++) {
+    if (onProgress) onProgress(`Uploading part ${i + 1} / ${chunks.length}...`);
+    await setDoc(doc(db, 'company_db', `chunk_${i}`), { data: chunks[i] });
+  }
+  for (let j = chunks.length; j < oldCount; j++) {
+    try { await deleteDoc(doc(db, 'company_db', `chunk_${j}`)); } catch {}
+  }
+
+  const version = Date.now();
+  const meta = {
+    version,
+    fileName: String(fileName || 'Data Base.xlsx'),
+    count: items.length,
+    chunkCount: chunks.length,
+    stats: stats || null,
+    updatedAt: new Date().toISOString(),
+    updatedBy: normalizeEmail(user.email)
+  };
+  await setDoc(doc(db, 'company_db', 'meta'), meta);
+  return meta;
+}
+
+export async function downloadCompanyDatabase(onProgress) {
+  const meta = await fetchCompanyDatabaseMeta();
+  if (!meta || !Number(meta.chunkCount)) {
+    throw new Error('No published company database found yet.');
+  }
+  const items = [];
+  for (let i = 0; i < Number(meta.chunkCount); i++) {
+    if (onProgress) onProgress(`Downloading part ${i + 1} / ${meta.chunkCount}...`);
+    const snap = await getDoc(doc(db, 'company_db', `chunk_${i}`));
+    if (!snap.exists()) throw new Error(`Missing database chunk ${i}.`);
+    const arr = JSON.parse((snap.data() && snap.data().data) || '[]');
+    for (const raw of arr) {
+      items.push({
+        SapCode: '', Description: '', Family: '', TypeCol: '', FittingType: '',
+        Kind: 'ST', IsTrunk: false, IsCover: false, WithCover: false, WithCoverRaw: '',
+        CoverTH: 0, Finish: 'HDG50', FinishRaw: '', RungSpacing: 0, RungSize: '',
+        L: 0, W1: 0, W2: 0, H: 0, TH: 0, R: 0, Angle: 90,
+        ...raw
+      });
+    }
+  }
+  return { meta, items };
 }

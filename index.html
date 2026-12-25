@@ -26,60 +26,67 @@
         <img src="./logo.png" alt="KAMA Logo" width="48" height="48" style="border-radius:10px;">
         <div>
           <h2 class="auth-title">kama mobile APP</h2>
-          <div class="auth-sub">Construction Sector • v4.0.0 • Company Access</div>
+          <div class="auth-sub">Construction Sector • v4.1.0 • Company Access</div>
         </div>
+        <button type="button" class="icon-btn lang-btn" id="btnAuthLang" style="margin-inline-start:auto;" aria-label="Switch language">عربي</button>
       </div>
 
       <div id="authFormView">
         <div class="seg-group" style="margin-bottom:14px;">
-          <button type="button" class="seg-btn active" id="btnAuthModeIn">Sign In</button>
-          <button type="button" class="seg-btn" id="btnAuthModeUp">Create Account</button>
+          <button type="button" class="seg-btn active" id="btnAuthModeIn" data-i18n="signIn">Sign In</button>
+          <button type="button" class="seg-btn" id="btnAuthModeUp" data-i18n="createAccount">Create Account</button>
         </div>
 
         <div id="authMainFields">
           <div class="field" id="authNameWrap" style="margin-bottom:10px;" hidden>
-            <label for="authName">Full Name</label>
+            <label for="authName" data-i18n="fullName">Full Name</label>
             <input type="text" id="authName" placeholder="e.g. Mohamed Ali" autocomplete="name">
           </div>
 
           <div class="field" style="margin-bottom:10px;">
-            <label for="authEmail">Company Email (@kamamanufacturing.com)</label>
+            <label for="authEmail" data-i18n="companyEmail">Company Email (@kamamanufacturing.com)</label>
             <input type="email" id="authEmail" class="mono" placeholder="name@kamamanufacturing.com" autocomplete="email">
           </div>
 
           <div class="field" style="margin-bottom:10px;">
-            <label for="authPass">Password</label>
-            <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password">
+            <label for="authPass" data-i18n="password">Password</label>
+            <div class="pass-wrap">
+              <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password">
+              <button type="button" class="pass-eye" data-toggle-pass="authPass" aria-label="Show password">👁️</button>
+            </div>
           </div>
 
           <div id="authRecoveryWrap" style="margin-bottom:12px;" hidden>
             <div class="field" style="margin-bottom:6px;">
-              <label for="authRecoveryEmail">Recovery Email (Required — Gmail)</label>
-              <input type="email" id="authRecoveryEmail" class="mono" placeholder="yourname@gmail.com" autocomplete="email" required>
+              <label for="authRecoveryEmail" data-i18n="recoveryOptional">Recovery Email (Optional — Gmail)</label>
+              <input type="email" id="authRecoveryEmail" class="mono" placeholder="yourname@gmail.com" autocomplete="email">
             </div>
-            <div class="auth-hint" style="font-size:11.5px;">
-              Required so <b>Forgot Password</b> codes always reach you instantly, bypassing company email filtering. Use a personal email (not <b>@kamamanufacturing.com</b>).
+            <div class="auth-hint" style="font-size:11.5px;" data-i18n="recoveryHint">
+              Optional — if you also want backup reset codes sent to a personal Gmail instead of @kamamanufacturing.com.
             </div>
           </div>
 
           <button type="button" class="btn btn-blue btn-full" id="btnAuthSubmit" style="margin-bottom:8px;">Sign In →</button>
-          <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot" style="margin-bottom:8px;">Forgot Password?</button>
+          <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot" data-i18n="forgotPass" style="margin-bottom:8px;">Forgot Password?</button>
         </div>
 
         <!-- IN-APP 6-DIGIT VERIFICATION CODE RESET PANEL (v4.0.0) -->
         <div id="authOtpPanel" hidden>
           <div class="field" style="margin-bottom:10px;">
-            <label for="authOtpCode">6-Digit Verification Code</label>
+            <label for="authOtpCode" data-i18n="otpCode">6-Digit Verification Code</label>
             <input type="text" inputmode="numeric" maxlength="6" id="authOtpCode" class="mono otp-code-input" placeholder="123456" autocomplete="one-time-code">
           </div>
           <div class="field" style="margin-bottom:12px;">
-            <label for="authOtpNewPass">New Password (min 6 chars)</label>
-            <input type="password" id="authOtpNewPass" placeholder="••••••••" autocomplete="new-password">
+            <label for="authOtpNewPass" data-i18n="newPass">New Password (min 6 chars)</label>
+            <div class="pass-wrap">
+              <input type="password" id="authOtpNewPass" placeholder="••••••••" autocomplete="new-password">
+              <button type="button" class="pass-eye" data-toggle-pass="authOtpNewPass" aria-label="Show password">👁️</button>
+            </div>
           </div>
-          <button type="button" class="btn btn-green btn-full" id="btnVerifyOtp" style="margin-bottom:8px;">✅ Reset Password &amp; Sign In</button>
+          <button type="button" class="btn btn-green btn-full" id="btnVerifyOtp" data-i18n="verifyReset" style="margin-bottom:8px;">✅ Reset Password &amp; Sign In</button>
           <div class="btn-row" style="margin-bottom:8px;">
-            <button type="button" class="btn btn-sm" id="btnOtpResend" style="flex:1;">🔄 Resend Code</button>
-            <button type="button" class="btn btn-sm" id="btnOtpCancel" style="flex:1;">← Back</button>
+            <button type="button" class="btn btn-sm" id="btnOtpResend" data-i18n="resendCode" style="flex:1;">🔄 Resend Code</button>
+            <button type="button" class="btn btn-sm" id="btnOtpCancel" data-i18n="back" style="flex:1;">← Back</button>
           </div>
         </div>
 
@@ -101,13 +108,13 @@
           </div>
         </div>
 
-        <div class="auth-divider"><span>ADMIN QUICK SIGN IN</span></div>
+        <div class="auth-divider"><span data-i18n="adminQuick">ADMIN QUICK SIGN IN</span></div>
         <button type="button" class="btn btn-google btn-full" id="btnAdminGoogle" style="margin-bottom:8px;">
           <span aria-hidden="true" class="g-mark">G</span>
-          <span>Continue with Google (Admin)</span>
+          <span data-i18n="continueGoogle">Continue with Google (Admin)</span>
         </button>
 
-        <button type="button" class="btn btn-sm btn-full" id="btnAuthClearCache" style="opacity:0.85;">🔄 Update App / Clear Cache</button>
+        <button type="button" class="btn btn-sm btn-full" id="btnAuthClearCache" data-i18n="clearCache" style="opacity:0.85;">🔄 Update App / Clear Cache</button>
       </div>
     </div>
   </div>
@@ -124,10 +131,11 @@
       <div class="brand-txt">
         <h1 class="brand-title">kama mobile APP</h1>
         <div class="brand-sector" style="font-size:11px;opacity:.85">Construction Sector</div>
-        <div class="brand-sub"><span>v4.0.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+        <div class="brand-sub"><span>v4.1.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       </div>
     </div>
     <div class="top-right">
+      <button type="button" class="icon-btn lang-btn" id="btnLang" aria-label="Switch language" title="AR / EN">ع</button>
       <button type="button" class="icon-btn" id="btnAccount" aria-label="Account settings" title="Account settings" hidden>👤</button>
       <button type="button" class="icon-btn" id="btnSignOut" aria-label="Sign out" title="Sign out" hidden>🚪</button>
       <button type="button" class="icon-btn" id="btnTheme" aria-label="Toggle dark/light theme" title="Toggle theme">🌙</button>
@@ -168,24 +176,30 @@
     <section id="tab-po" class="tab-panel active" role="tabpanel" aria-labelledby="navPo">
       <div class="card no-print">
         <div class="card-title">
-          <span>📋 PO Parser &amp; SAP Matcher</span>
+          <span data-i18n="poTitle">📋 PO Parser &amp; SAP Matcher</span>
           <span class="source-pill" id="lblPoSource">No order loaded</span>
         </div>
         <div class="btn-row" style="margin-bottom:8px;">
           <label class="btn btn-sky" style="flex:1;" for="inpPoExcel">
-            📄 Excel / CSV
+            <span data-i18n="excelCsv">📄 Excel / CSV</span>
             <input type="file" id="inpPoExcel" accept=".xlsx,.xls,.csv" class="sr-only">
           </label>
           <label class="btn btn-blue" style="flex:1;" for="inpPoPdf">
-            📑 PDF / Image
+            <span data-i18n="pdfImage">📑 PDF / Image</span>
             <input type="file" id="inpPoPdf" accept=".pdf,.png,.jpg,.jpeg,.webp,image/*" multiple class="sr-only">
           </label>
-          <button type="button" class="btn" id="btnOpenPaste" style="flex:1;">📋 Paste / Text</button>
+        </div>
+        <div class="btn-row" style="margin-bottom:8px;">
+          <label class="btn btn-sm" style="flex:1;" for="inpPoCamera">
+            <span data-i18n="camera">📸 Camera</span>
+            <input type="file" id="inpPoCamera" accept="image/*" capture="environment" class="sr-only">
+          </label>
+          <button type="button" class="btn btn-sm" id="btnOpenPaste" data-i18n="pasteText" style="flex:1;">📋 Paste Text</button>
         </div>
         <div class="btn-row">
-          <button type="button" class="btn btn-sm btn-teal" id="btnAddManual" style="flex:1;">➕ Add Item</button>
-          <button type="button" class="btn btn-sm" id="btnOpenHistory" style="flex:1;">🕘 History</button>
-          <button type="button" class="btn btn-sm btn-green" id="btnOpenExport" style="flex:1.15;" disabled>📤 Export / Share</button>
+          <button type="button" class="btn btn-sm btn-teal" id="btnAddManual" data-i18n="addItem" style="flex:1;">➕ Add Item</button>
+          <button type="button" class="btn btn-sm" id="btnOpenHistory" data-i18n="history" style="flex:1;">🕘 History</button>
+          <button type="button" class="btn btn-sm btn-green" id="btnOpenExport" data-i18n="exportShare" style="flex:1.15;" disabled>📤 Export / Share</button>
         </div>
       </div>
 
@@ -250,8 +264,26 @@
       <!-- AUDIT SUMMARY BANNER -->
       <div id="auditBar" class="audit-bar" hidden></div>
 
-      <!-- ESTIMATED ORDER WEIGHT & PAINT AREA TOTALS -->
+      <!-- ESTIMATED ORDER WEIGHT & PAINT AREA TOTALS (NO PRICING) -->
       <div id="poTotalsBar" class="po-totals-bar" hidden></div>
+
+      <!-- ESTIMATED ACCESSORIES / BOM (APPROXIMATE, NO PRICING) -->
+      <details class="card no-print defaults-card" id="poBomDetails" hidden>
+        <summary>
+          <span data-i18n="bomTitle">🔩 Est. Accessories (Approx. BOM)</span>
+          <span class="defaults-summary-right">
+            <span class="defaults-pill" id="lblBomSummary">0 pcs</span>
+            <span class="defaults-chev" aria-hidden="true">▼</span>
+          </span>
+        </summary>
+        <div class="defaults-body">
+          <div class="bom-grid" id="bomGrid"></div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="muted" style="font-size:11px;">Approx. site estimate — verify against project spec.</span>
+            <button type="button" class="btn btn-xs btn-sky" id="btnCopyBom">📋 Copy BOM</button>
+          </div>
+        </div>
+      </details>
 
       <!-- 4 KPI FILTER CARDS -->
       <div class="kpi-grid" role="group" aria-label="Filter items by status">
@@ -298,8 +330,9 @@
           <button type="button" class="btn btn-xs" id="btnSelMissing">☑️ Select Missing</button>
           <button type="button" class="btn btn-xs" id="btnClearSel">⬜ Clear Selection</button>
           <button type="button" class="btn btn-xs btn-sky" id="btnOpenBulk">✏️ Bulk Edit</button>
-          <button type="button" class="btn btn-xs btn-green" id="btnCopyAllSap">📋 Copy SAP Codes</button>
-          <button type="button" class="btn btn-xs btn-red" id="btnClearOrder">🗑️ Clear Order</button>
+          <button type="button" class="btn btn-xs btn-green" id="btnCopyAllSap" data-i18n="copySap">📋 Copy SAP Codes</button>
+          <button type="button" class="btn btn-xs btn-amber" id="btnExportMissingSap" data-i18n="missingSapReq">🛠️ Missing SAP Req</button>
+          <button type="button" class="btn btn-xs btn-red" id="btnClearOrder" data-i18n="clearOrder">🗑️ Clear Order</button>
         </div>
       </div>
 
@@ -311,15 +344,20 @@
     <section id="tab-db" class="tab-panel" role="tabpanel" aria-labelledby="navDb">
       <div class="card">
         <div class="card-title">
-          <span>🗄️ SAP Database (Offline Ready)</span>
+          <span data-i18n="dbTitle">🗄️ SAP Database (Offline Ready)</span>
           <span class="muted" id="lblDbCount">0 items</span>
         </div>
         <div class="btn-row" style="margin-bottom:6px;">
           <label class="btn btn-sky" style="flex:1;" for="inpDbFile">
-            📥 Load / Update Data Base.xlsx
+            <span data-i18n="uploadDb">📥 Load Data Base.xlsx</span>
             <input type="file" id="inpDbFile" accept=".xlsx,.xls" class="sr-only">
           </label>
-          <button type="button" class="btn btn-red btn-sm" id="btnClearDb">🗑️ Clear Saved</button>
+          <button type="button" class="btn btn-blue btn-sm" id="btnPullCompanyDb" data-i18n="syncCompanyDb">☁️ Sync Company DB</button>
+          <button type="button" class="btn btn-red btn-sm" id="btnClearDb" data-i18n="clearSaved">🗑️ Clear Saved</button>
+        </div>
+        <div class="db-update-banner" id="dbUpdateBanner" hidden>
+          <span id="lblDbUpdateMsg">A newer company database is available.</span>
+          <button type="button" class="btn btn-xs btn-sky" id="btnBannerPullDb">☁️ Update Now</button>
         </div>
         <div class="muted" id="lblDbMeta">Upload <span class="mono">Data Base.xlsx</span> or <span class="mono">Data Base 2.xlsx</span> once and it will stay saved offline on your device.</div>
         <div class="db-stats" id="dbStatsBar"></div>
@@ -434,7 +472,10 @@
     <!-- ==================== TAB 3: FLAT PATTERN, WEIGHT & 40-CHAR SAP CALC ==================== -->
     <section id="tab-calc" class="tab-panel" role="tabpanel" aria-labelledby="navCalc">
       <div class="card">
-        <div class="card-title"><span>🧮 Flat Pattern, Weight &amp; SAP Naming Calculator</span></div>
+        <div class="card-title">
+          <span data-i18n="calcTitle">🧮 Flat Pattern, Weight &amp; SAP Naming Calculator</span>
+          <button type="button" class="btn btn-xs btn-sky" id="btnOpenRefGuide" data-i18n="specGuide">📐 Spec Guide</button>
+        </div>
         <div class="form-grid">
           <div class="field">
             <label for="cType">Product (CAD Type)</label>
@@ -538,16 +579,16 @@
     <section id="tab-admin" class="tab-panel" role="tabpanel" aria-labelledby="navAdmin">
       <div class="card">
         <div class="card-title">
-          <span>🔑 Password Reset Requests (<span id="lblResetCnt">0</span>)</span>
-          <button type="button" class="btn btn-sm btn-sky" id="btnRefreshResets">🔄 Refresh</button>
+          <span><span data-i18n="resetReqs">🔑 Password Reset Requests</span> (<span id="lblResetCnt">0</span>)</span>
+          <button type="button" class="btn btn-sm btn-sky" id="btnRefreshResets" data-i18n="refresh">🔄 Refresh</button>
         </div>
         <div id="resetReqsList"></div>
       </div>
 
       <div class="card">
         <div class="card-title">
-          <span>👥 Registered Mobile Users (<span id="lblUsersCnt">0</span>)</span>
-          <button type="button" class="btn btn-sm btn-sky" id="btnRefreshUsers">🔄 Refresh</button>
+          <span><span data-i18n="regUsers">👥 Registered Mobile Users</span> (<span id="lblUsersCnt">0</span>)</span>
+          <button type="button" class="btn btn-sm btn-sky" id="btnRefreshUsers" data-i18n="refresh">🔄 Refresh</button>
         </div>
         <div class="field" style="margin-bottom:10px;">
           <input type="search" id="userSearch" placeholder="🔍 Search users by name, email, or role..." autocomplete="off">
@@ -557,7 +598,15 @@
 
       <div class="card">
         <div class="card-title">
-          <span>🔐 Desktop Access Control (GitHub Gist)</span>
+          <span>☁️ Company SAP Database</span>
+          <span class="muted" id="lblAdminDbStatus">Local</span>
+        </div>
+        <button type="button" class="btn btn-blue btn-full" id="btnPublishCompanyDb" data-i18n="publishDb">☁️ Publish Local DB to All Users</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span data-i18n="desktopGist">🔐 Desktop Access Control (GitHub Gist)</span>
           <div class="btn-row">
             <button type="button" class="btn btn-sm btn-sky" id="btnGistFetch">🔄 Fetch Gist</button>
           </div>
@@ -575,7 +624,10 @@
         <div class="field" style="margin-bottom:8px;">
           <label for="gToken">GitHub Token (Optional — for direct push)</label>
           <div style="display:flex; gap:6px;">
-            <input type="password" id="gToken" class="mono" placeholder="github_pat_... or ghp_..." autocomplete="off">
+            <div class="pass-wrap" style="flex:1;">
+              <input type="password" id="gToken" class="mono" placeholder="github_pat_... or ghp_..." autocomplete="off">
+              <button type="button" class="pass-eye" data-toggle-pass="gToken" aria-label="Show token">👁️</button>
+            </div>
             <button type="button" class="btn btn-sm btn-red" id="btnClearGistToken" title="Clear token">Clear</button>
           </div>
         </div>
@@ -618,16 +670,17 @@
   <!-- BOTTOM NAVIGATION (3 tabs by default; Admin tab visible to authorized admins) -->
   <nav class="bottom-nav" id="bottomNav" role="tablist" aria-label="Main navigation">
     <button type="button" class="nav-btn active" id="navPo" role="tab" aria-selected="true" data-tab="po">
-      <span class="ico" aria-hidden="true">📋</span><span>Orders</span>
+      <span class="ico" aria-hidden="true">📋</span><span data-i18n="navPo">Orders</span>
     </button>
     <button type="button" class="nav-btn" id="navDb" role="tab" aria-selected="false" data-tab="db">
-      <span class="ico" aria-hidden="true">🗄️</span><span>Database</span>
+      <span class="ico" aria-hidden="true">🗄️</span><span data-i18n="navDb">Database</span>
     </button>
     <button type="button" class="nav-btn" id="navCalc" role="tab" aria-selected="false" data-tab="calc">
-      <span class="ico" aria-hidden="true">🧮</span><span>CAD Calc</span>
+      <span class="ico" aria-hidden="true">🧮</span><span data-i18n="navCalc">CAD Calc</span>
     </button>
     <button type="button" class="nav-btn" id="navAdmin" role="tab" aria-selected="false" data-tab="admin" hidden>
-      <span class="ico" aria-hidden="true">🔐</span><span>Admin Gist</span>
+      <span class="ico" aria-hidden="true">🔐</span><span data-i18n="navAdmin">Admin</span>
+      <span class="nav-badge" id="lblNavAdminBadge" hidden>0</span>
     </button>
   </nav>
 
@@ -641,8 +694,15 @@
       <div class="export-list">
         <button type="button" class="btn btn-green export-opt" id="btnExpXlsx">
           <span class="export-opt-main">
-            <span>📊 Export Excel Report (.xlsx)</span>
-            <span class="export-opt-sub">Full table with all columns and AutoFilter enabled</span>
+            <span data-i18n="expXlsxTitle">📊 Export / Share Excel (.xlsx)</span>
+            <span class="export-opt-sub" data-i18n="expXlsxSub">Share directly on WhatsApp or save full table</span>
+          </span>
+          <span aria-hidden="true">→</span>
+        </button>
+        <button type="button" class="btn btn-sky export-opt" id="btnExpMissingSap">
+          <span class="export-opt-main">
+            <span data-i18n="expMissTitle">🛠️ Missing SAP Code Request (ERP)</span>
+            <span class="export-opt-sub" data-i18n="expMissSub">Export Excel or message with items needing new SAP code</span>
           </span>
           <span aria-hidden="true">→</span>
         </button>
@@ -723,7 +783,6 @@
         <div class="field" id="erLWrap"><label for="erL">L (mm)</label><input type="number" inputmode="numeric" id="erL"></div>
         <div class="field"><label for="erFin">Finish (HDG50 / GL / GL/5017)</label><input type="text" id="erFin" class="mono"></div>
         <div class="field"><label for="erQty">Qty (e.g. 10 Pcs / 30 M)</label><input type="text" id="erQty" class="mono" placeholder="10 Pcs"></div>
-        <div class="field"><label for="erPrice">Unit Price (EGP)</label><input type="number" inputmode="decimal" step="0.01" min="0" id="erPrice" class="mono" placeholder="0.00"></div>
         <div class="field">
           <label for="erSn">PO SN / PO SAP</label>
           <div style="display:flex; gap:5px;">
@@ -802,11 +861,22 @@
   <div class="modal-bg" id="mdlHistory" role="dialog" aria-modal="true" aria-labelledby="histTitle">
     <div class="modal-sheet">
       <div class="modal-hdr">
-        <div class="modal-title" id="histTitle">🕘 Saved Order History</div>
+        <div class="modal-title" id="histTitle" data-i18n="savedHistory">🕘 Saved Order History</div>
         <button type="button" class="close-x" data-close-modal="mdlHistory" aria-label="Close">✕</button>
       </div>
-      <div class="btn-row" style="margin-bottom:10px;">
-        <button type="button" class="btn btn-sm btn-sky btn-full" id="btnSaveCurToHist">💾 Save Current Order to History</button>
+      <div class="btn-row" style="margin-bottom:8px;">
+        <button type="button" class="btn btn-sm btn-sky" id="btnSaveCurToHist" data-i18n="saveCurHist" style="flex:1.4;">💾 Save Current Order &amp; Sync</button>
+        <button type="button" class="btn btn-sm btn-blue" id="btnSyncCloudOrders" data-i18n="syncCloud" style="flex:1;">☁️ Sync Cloud</button>
+      </div>
+      <div class="hist-controls">
+        <input type="search" id="histSearch" placeholder="🔍 Search orders or notes..." autocomplete="off">
+        <div class="chip-strip" id="histStatusChips">
+          <button type="button" class="q-chip active" data-hist-st="ALL">All</button>
+          <button type="button" class="q-chip" data-hist-st="draft" data-i18n="stDraft">Draft</button>
+          <button type="button" class="q-chip" data-hist-st="sent" data-i18n="stSent">Sent</button>
+          <button type="button" class="q-chip" data-hist-st="approved" data-i18n="stApproved">Approved</button>
+          <button type="button" class="q-chip" data-hist-st="rejected" data-i18n="stRejected">Rejected</button>
+        </div>
       </div>
       <div id="histList"></div>
     </div>
@@ -885,11 +955,17 @@
         <div class="auth-divider"><span>CHANGE PASSWORD</span></div>
         <div class="field" style="margin-bottom:8px;">
           <label for="accCurPass">Current Password</label>
-          <input type="password" id="accCurPass" placeholder="••••••••" autocomplete="current-password">
+          <div class="pass-wrap">
+            <input type="password" id="accCurPass" placeholder="••••••••" autocomplete="current-password">
+            <button type="button" class="pass-eye" data-toggle-pass="accCurPass" aria-label="Show password">👁️</button>
+          </div>
         </div>
         <div class="field" style="margin-bottom:10px;">
           <label for="accNewPass">New Password (min 6 chars)</label>
-          <input type="password" id="accNewPass" placeholder="••••••••" autocomplete="new-password">
+          <div class="pass-wrap">
+            <input type="password" id="accNewPass" placeholder="••••••••" autocomplete="new-password">
+            <button type="button" class="pass-eye" data-toggle-pass="accNewPass" aria-label="Show password">👁️</button>
+          </div>
         </div>
         <button type="button" class="btn btn-blue btn-full" id="btnChangePassword" style="margin-bottom:10px;">🔑 Update Password</button>
       </div>
@@ -924,6 +1000,40 @@
         <button type="button" class="btn btn-green btn-full" id="btnSaveAndSendUserRecovery">📨 Save &amp; Send Reset Code Now</button>
       </div>
       <div class="auth-msg" id="recMsg" hidden></div>
+    </div>
+  </div>
+
+  <!-- MODAL: QUICK TECHNICAL REFERENCE GUIDE -->
+  <div class="modal-bg" id="mdlRefGuide" role="dialog" aria-modal="true" aria-labelledby="refMdlTitle">
+    <div class="modal-sheet" style="max-width:520px;">
+      <div class="modal-hdr">
+        <div class="modal-title" id="refMdlTitle">📐 Quick Technical Spec Guide</div>
+        <button type="button" class="close-x" data-close-modal="mdlRefGuide" aria-label="Close">✕</button>
+      </div>
+      <div class="ref-h">Standard Dimensions (mm)</div>
+      <table class="ref-table">
+        <tr><th>Widths (W)</th><td class="mono">40, 50, 100, 150, 200, 250, 300, 400, 500, 600, 800, 1000</td></tr>
+        <tr><th>Heights (H)</th><td class="mono">20, 25, 40, 50, 75, 100, 150</td></tr>
+        <tr><th>Thickness (TH)</th><td class="mono">1.0, 1.25, 1.5, 2.0, 2.5</td></tr>
+        <tr><th>Radius (R)</th><td class="mono">200, 300 (standard)</td></tr>
+        <tr><th>Length (L)</th><td class="mono">3000, 2500, 2000</td></tr>
+      </table>
+      <div class="ref-h">Finishes &amp; Material Density</div>
+      <table class="ref-table">
+        <tr><th>Finish</th><th>Density</th><th>Typical Use</th></tr>
+        <tr><td class="mono">GL (Pre-Galv)</td><td class="mono">7.85 g/cm³</td><td>Indoor dry environments</td></tr>
+        <tr><td class="mono">HDG 50/70/85 M</td><td class="mono">7.85 g/cm³</td><td>Outdoor / humid / coastal</td></tr>
+        <tr><td class="mono">GLP / RAL XXXX</td><td class="mono">7.85 g/cm³</td><td>Powder-coated / architectural</td></tr>
+        <tr><td class="mono">ALU</td><td class="mono">2.70 g/cm³</td><td>Lightweight / corrosive sites</td></tr>
+      </table>
+      <div class="ref-h">Rule-of-Thumb Cover &amp; Accessories</div>
+      <table class="ref-table">
+        <tr><th>Cover TH (Auto)</th><td>W ≤ 300 mm → 1.25 mm | W &gt; 300 mm → 1.5 mm</td></tr>
+        <tr><th>Splice Plates</th><td>2 per joint (left &amp; right side)</td></tr>
+        <tr><th>Bolts &amp; Nuts</th><td>~4 sets (M8/M10) per splice plate</td></tr>
+        <tr><th>Support Spacing</th><td>~1 support every 1.5 m along straight runs</td></tr>
+        <tr><th>Cover Clamps</th><td>4 per 3m straight cover | 2 per fitting cover</td></tr>
+      </table>
     </div>
   </div>
 

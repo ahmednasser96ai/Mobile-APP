@@ -55,6 +55,20 @@ service cloud.firestore {
         );
 
       allow delete: if isMainAdmin();
+
+      // Strictly private per-user Cloud Sync (orders & prefs — even Admins cannot read!)
+      match /orders/{orderId} {
+        allow read, write: if isCompanyUser() && request.auth.uid == uid;
+      }
+      match /state/{docId} {
+        allow read, write: if isCompanyUser() && request.auth.uid == uid;
+      }
+    }
+
+    // Shared company SAP Database published by Admin (all verified company users can read)
+    match /company_db/{docId} {
+      allow read: if isCompanyUser();
+      allow write, delete: if isAdmin();
     }
 
     // Fallback password reset request queue for Admin panel
