@@ -1582,7 +1582,18 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
 [dir="rtl"] .export-opt { text-align: right; }
 [dir="rtl"] .export-opt-main { align-items: flex-start; }
 [dir="rtl"] .badge { direction: ltr; }
-[dir="rtl"] .auth-head { flex-direction: row; }
+[dir="rtl"] .auth-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  padding: 3px;
+  object-fit: contain;
+  flex-shrink: 0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+.auth-head { flex-direction: row; }
 
 @media (max-width: 360px) {
   .brand-title { font-size: 14px; }

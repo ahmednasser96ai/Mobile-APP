@@ -17,8 +17,8 @@ android {
         applicationId "com.kamamanufacturing.mobileapp"
         minSdk 23
         targetSdk 35
-        versionCode 601
-        versionName "6.0.1"
+        versionCode 602
+        versionName "1.0.0"
 
         resValue "string", "appName", "kama Mobile APP"
         resValue "string", "launcherName", "kama Mobile APP"
