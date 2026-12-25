@@ -1,12 +1,18 @@
-kama Mobile APP v3.1.0 (Free Spark Plan — No Credit Card Needed)
-======================================================================
+kama Mobile APP v3.2.0 (100% Free Spark Plan — No Credit Card / No IT Needed)
+==============================================================================
 1. Upload all root files directly to GitHub (ahmednasser96ai/Mobile-APP).
-   Follow FIREBASE_SETUP_V3_1_AR.md once to enable Anonymous + Google Sign-In
-   and publish server_setup/firestore.rules in Firebase Console (100% Free).
-2. What's new in v3.1.0:
-   - Employee Access: Instant @kamamanufacturing.com login with EMAIL ONLY (no password, no reset emails needed!).
-   - Admin Sign In: Protected with verified Google Sign-In OR Email + Password (ahmed9696nasser@gmail.com can never be accessed passwordlessly!).
-   - Blocked Emails guard: Blocked employees stay blocked even if they clear browser cache.
-   - Strict Firestore Rules template updated for anonymous employees vs verified admins.
-   - Includes all v3.0.1 fixes (fixed <head> overlay, --surface card background, OCR worker reuse, network-first HTML SW, 24/24 unit tests passing).
+   Follow FREE_GMAIL_RESET_APPS_SCRIPT_AR.md once to:
+   - Keep Email/Password + Google enabled in Firebase Authentication
+     (Anonymous sign-in is NO longer needed!).
+   - Publish server_setup/firestore.rules in Firestore Database -> Rules.
+   - Set up the FREE Google Apps Script mailer (server_setup/apps-script-reset.gs)
+     under ahmed9696nasser@gmail.com and paste its Web App URL into
+     CUSTOM_RESET_WEBHOOK_URL in firebase-auth.js.
+2. What's new in v3.2.0:
+   - Restored per-user Email + Password login so each user's personal data stays private.
+   - Added optional Personal Recovery Email (e.g. Gmail) on Sign Up & Account Settings
+     to bypass company Microsoft 365 filtering for Forgot Password links 100%.
+   - Added Account Settings modal (header 👤 button) to update Recovery Email or change password.
+   - Added FREE Google Apps Script reset mailer (runs under ahmed9696nasser@gmail.com, zero card).
+   - Fixed sign-up profile race condition and undefined admin unlock helper on #admin hash.
    - Delete user button kept unchanged; mobile app stays independent from desktop PO JSON.

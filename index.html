@@ -19,57 +19,50 @@
 </head>
 <body>
 
-  <!-- AUTH GATE OVERLAY (Employee Email-Only + Protected Admin Login) -->
+  <!-- AUTH GATE OVERLAY (Per-User Email + Password & Optional Recovery Email) -->
   <div class="auth-overlay" id="authOverlay">
     <div class="auth-card">
       <div class="auth-head">
         <img src="./logo.png" alt="KAMA Logo" width="48" height="48" style="border-radius:10px;">
         <div>
           <h2 class="auth-title">kama mobile APP</h2>
-          <div class="auth-sub">Construction Sector • v3.1.0 • Company Access</div>
+          <div class="auth-sub">Construction Sector • v3.2.0 • Company Access</div>
         </div>
       </div>
 
       <div id="authFormView">
         <div class="seg-group" style="margin-bottom:14px;">
-          <button type="button" class="seg-btn active" id="btnAuthModeEmp">Employee Access</button>
-          <button type="button" class="seg-btn" id="btnAuthModeAdmin">Admin Sign In</button>
+          <button type="button" class="seg-btn active" id="btnAuthModeIn">Sign In</button>
+          <button type="button" class="seg-btn" id="btnAuthModeUp">Create Account</button>
         </div>
 
-        <!-- EMPLOYEE VIEW: NO PASSWORD -->
-        <div id="authEmpPanel">
-          <div class="auth-hint" style="margin-bottom:10px;">
-            Enter your <b>@kamamanufacturing.com</b> email for instant access — no password needed.
-          </div>
-          <div class="field" style="margin-bottom:10px;">
-            <label for="authEmpName">Full Name (Optional)</label>
-            <input type="text" id="authEmpName" placeholder="e.g. Mohamed Ali" autocomplete="name">
-          </div>
-          <div class="field" style="margin-bottom:12px;">
-            <label for="authEmpEmail">Company Email (@kamamanufacturing.com)</label>
-            <input type="email" id="authEmpEmail" class="mono" placeholder="name@kamamanufacturing.com" autocomplete="email">
-          </div>
-          <button type="button" class="btn btn-blue btn-full" id="btnEmpEnter" style="margin-bottom:8px;">Enter App →</button>
+        <div class="field" id="authNameWrap" style="margin-bottom:10px;" hidden>
+          <label for="authName">Full Name</label>
+          <input type="text" id="authName" placeholder="e.g. Mohamed Ali" autocomplete="name">
         </div>
 
-        <!-- ADMIN VIEW: PROTECTED (GOOGLE SSO OR PASSWORD) -->
-        <div id="authAdminPanel" hidden>
-          <button type="button" class="btn btn-google btn-full" id="btnAdminGoogle" style="margin-bottom:10px;">
-            <span aria-hidden="true" class="g-mark">G</span>
-            <span>Continue with Google (Admin)</span>
-          </button>
-          <div class="auth-divider"><span>OR USE PASSWORD</span></div>
-          <div class="field" style="margin-bottom:10px;">
-            <label for="authEmail">Admin Email</label>
-            <input type="email" id="authEmail" class="mono" placeholder="ahmed9696nasser@gmail.com" autocomplete="email">
-          </div>
-          <div class="field" style="margin-bottom:12px;">
-            <label for="authPass">Password</label>
-            <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password">
-          </div>
-          <button type="button" class="btn btn-blue btn-full" id="btnAuthSubmit" style="margin-bottom:8px;">Sign In as Admin</button>
-          <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot" style="margin-bottom:8px;">Forgot Password?</button>
+        <div class="field" style="margin-bottom:10px;">
+          <label for="authEmail">Company Email (@kamamanufacturing.com)</label>
+          <input type="email" id="authEmail" class="mono" placeholder="name@kamamanufacturing.com" autocomplete="email">
         </div>
+
+        <div class="field" style="margin-bottom:10px;">
+          <label for="authPass">Password</label>
+          <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password">
+        </div>
+
+        <div id="authRecoveryWrap" style="margin-bottom:12px;" hidden>
+          <div class="field" style="margin-bottom:6px;">
+            <label for="authRecoveryEmail">Personal Recovery Email (Optional — Recommended)</label>
+            <input type="email" id="authRecoveryEmail" class="mono" placeholder="yourname@gmail.com" autocomplete="email">
+          </div>
+          <div class="auth-hint" style="font-size:11.5px;">
+            Used only if you forget your password — bypasses company Microsoft 365 email filtering so reset links reach you instantly.
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-blue btn-full" id="btnAuthSubmit" style="margin-bottom:8px;">Sign In →</button>
+        <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot" style="margin-bottom:8px;">Forgot Password?</button>
 
         <div class="auth-msg" id="authMsg" hidden></div>
 
@@ -78,12 +71,22 @@
             <b>Didn't receive the reset email?</b><br>
             Check <b>Junk Email</b> or Microsoft 365
             <a href="https://security.microsoft.com/quarantine" target="_blank" rel="noopener noreferrer">Quarantine</a>.
+            Once signed in, tap <b>👤</b> in the top bar to add a personal Gmail recovery email.
           </div>
           <div class="auth-help-actions">
             <button type="button" class="btn btn-xs btn-amber btn-full" id="btnAuthNotifyAdmin">📩 Request Reset from Admin</button>
-            <button type="button" class="btn btn-xs btn-full" id="btnAuthEmailAdmin">✉️ Email Admin (ahmed9696nasser@gmail.com)</button>
+            <button type="button" class="btn btn-xs btn-full" id="btnAuthEmailAdmin" style="flex-direction:column; gap:1px;">
+              <span>✉️ Email Admin</span>
+              <span class="mono" style="font-size:10.5px; opacity:0.85;">ahmed9696nasser@gmail.com</span>
+            </button>
           </div>
         </div>
+
+        <div class="auth-divider"><span>ADMIN QUICK SIGN IN</span></div>
+        <button type="button" class="btn btn-google btn-full" id="btnAdminGoogle" style="margin-bottom:8px;">
+          <span aria-hidden="true" class="g-mark">G</span>
+          <span>Continue with Google (Admin)</span>
+        </button>
 
         <button type="button" class="btn btn-sm btn-full" id="btnAuthClearCache" style="opacity:0.85;">🔄 Update App / Clear Cache</button>
       </div>
@@ -102,10 +105,11 @@
       <div class="brand-txt">
         <h1 class="brand-title">kama mobile APP</h1>
         <div class="brand-sector" style="font-size:11px;opacity:.85">Construction Sector</div>
-        <div class="brand-sub"><span>v3.1.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+        <div class="brand-sub"><span>v3.2.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       </div>
     </div>
     <div class="top-right">
+      <button type="button" class="icon-btn" id="btnAccount" aria-label="Account settings" title="Account settings" hidden>👤</button>
       <button type="button" class="icon-btn" id="btnSignOut" aria-label="Sign out" title="Sign out" hidden>🚪</button>
       <button type="button" class="icon-btn" id="btnTheme" aria-label="Toggle dark/light theme" title="Toggle theme">🌙</button>
       <button type="button" class="db-chip" id="btnTopDb" aria-label="Database status">
@@ -844,6 +848,46 @@
         </div>
       </div>
       <button type="button" class="btn btn-sky btn-full" id="btnSaveDev">💾 Save Device to List</button>
+    </div>
+  </div>
+
+  <!-- MODAL: ACCOUNT SETTINGS (Recovery Email & Password Change) -->
+  <div class="modal-bg" id="mdlAccount" role="dialog" aria-modal="true" aria-labelledby="accMdlTitle">
+    <div class="modal-sheet" style="max-width:440px;">
+      <div class="modal-hdr">
+        <div class="modal-title" id="accMdlTitle">👤 My Account</div>
+        <button type="button" class="close-x" data-close-modal="mdlAccount" aria-label="Close">✕</button>
+      </div>
+      <div class="auth-hint" style="margin-bottom:12px;">
+        <div><b id="accEmailLabel" class="mono">—</b> <span class="badge b-info" id="accRoleLabel" style="margin-left:4px;">USER</span></div>
+      </div>
+
+      <div class="field" style="margin-bottom:8px;">
+        <label for="accRecoveryEmail">Personal Recovery Email (e.g. Gmail)</label>
+        <input type="email" id="accRecoveryEmail" class="mono" placeholder="yourname@gmail.com" autocomplete="email">
+      </div>
+      <div class="muted" style="font-size:11.5px; margin-bottom:8px;">
+        If you forget your password, reset links go here first — bypassing company Microsoft 365 filtering.
+      </div>
+      <button type="button" class="btn btn-sky btn-full" id="btnSaveRecoveryEmail" style="margin-bottom:14px;">💾 Save Recovery Email</button>
+
+      <div id="accPassSection">
+        <div class="auth-divider"><span>CHANGE PASSWORD</span></div>
+        <div class="field" style="margin-bottom:8px;">
+          <label for="accCurPass">Current Password</label>
+          <input type="password" id="accCurPass" placeholder="••••••••" autocomplete="current-password">
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <label for="accNewPass">New Password (min 6 chars)</label>
+          <input type="password" id="accNewPass" placeholder="••••••••" autocomplete="new-password">
+        </div>
+        <button type="button" class="btn btn-blue btn-full" id="btnChangePassword" style="margin-bottom:10px;">🔑 Update Password</button>
+      </div>
+      <div class="muted" id="accGoogleOnlyNote" style="font-size:11.5px; margin-bottom:10px;" hidden>
+        You signed in using Google. Manage your password directly in your Google Account settings.
+      </div>
+
+      <div class="auth-msg" id="accMsg" hidden></div>
     </div>
   </div>
 

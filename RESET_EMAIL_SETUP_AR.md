@@ -1,5 +1,7 @@
 # حل مشكلة عدم وصول إيميلات Forgot Password لـ `@kamamanufacturing.com`
 
+> **مهم (بدون كارت فيزا / بدون Blaze):** لو مش عايز تربط أي كارت بـ Firebase، استخدم الدليل المجاني الجديد **`FREE_GMAIL_RESET_APPS_SCRIPT_AR.md`** (Google Apps Script + إيميل استرداد شخصي Gmail) — بيشتغل مجاناً 100% من المتصفح! الملف ده محفوظ فقط كمرجع بديل لطريقة Cloud Functions (Blaze).
+
 تم التأكد من سجل الإيميل الخاص بالشركة (`MX Record`):
 `kamamanufacturing-com.mail.protection.outlook.com`
 
