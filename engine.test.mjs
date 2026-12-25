@@ -332,7 +332,7 @@ test('v1.0.0: stripForDesktopJson sets typed defaults & version/Gist config are 
   assert.strictEqual(stripped[0].HasHardBlock, false);
   assert.strictEqual(stripped[0].W1, 0);
   assert.strictEqual(stripped[0].SapMain, '');
-  assert.equal(APP_VERSION, '4.1.0');
+  assert.equal(APP_VERSION, '5.0.0');
   assert.equal(DEFAULT_GIST_CONFIG.user, '');
   assert.equal(DEFAULT_GIST_CONFIG.id, '');
 });

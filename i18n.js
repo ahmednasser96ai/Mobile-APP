@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v4.1.0 — Bilingual EN / AR Dictionary (RTL/LTR)
+// KAMA Mobile APP v5.0.0 — Bilingual EN / AR Dictionary (RTL/LTR)
 // ============================================================================
 
 const DICT = {
@@ -7,7 +7,7 @@ const DICT = {
     signIn: 'تسجيل الدخول',
     createAccount: 'إنشاء حساب',
     fullName: 'الاسم الكامل',
-    companyEmail: 'إيميل الشركة (\u200E@kamamanufacturing.com\u200E)',
+    companyEmail: 'إيميل الشركة \u2066(@kamamanufacturing.com)\u2069',
     password: 'كلمة المرور',
     recoveryOptional: 'إيميل استرداد اختياري (Gmail)',
     recoveryHint: 'اختياري — لو حابب كود إعادة التعيين يوصلك على جيميل شخصي كمان غير إيميل الشركة.',

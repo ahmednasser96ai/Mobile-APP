@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v4.1.0 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v5.0.0 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -1233,28 +1233,50 @@ async function checkCompanyDbUpdates() {
     STATE.companyDbMeta = meta;
     const banner = $('dbUpdateBanner');
     const lblAdmin = $('lblAdminDbStatus');
+    const topDbChip = $('btnTopDb');
     if (meta && meta.count) {
       const dt = meta.updatedAt ? new Date(meta.updatedAt).toLocaleDateString('en-GB') : '';
       if (lblAdmin) lblAdmin.textContent = `Cloud: ${meta.count} (${dt})`;
       const localVer = Number(await idbGet('db_cloud_ver').catch(() => 0)) || 0;
-      if (banner && Number(meta.version || 0) > localVer) {
-        $('lblDbUpdateMsg').textContent = `☁️ New Company DB ready: ${meta.count} items (${dt})`;
-        banner.hidden = false;
-      } else if (banner) {
-        banner.hidden = true;
+      const hasNew = Number(meta.version || 0) > localVer;
+      if (hasNew) {
+        if (STATE.dbItems.length === 0) {
+          // Brand-new user / empty local DB: auto-pull silently once so Company DB is ready immediately
+          await pullCompanyDatabase(true);
+          return;
+        }
+        if (banner) {
+          $('lblDbUpdateMsg').textContent = `☁️ New Company DB ready: ${meta.count} items (${dt})`;
+          banner.hidden = false;
+        }
+        if (topDbChip) {
+          topDbChip.classList.add('has-update');
+          topDbChip.title = `New Company DB ready (${meta.count} items) — tap to open Database`;
+        }
+        showToast(`☁️ New Company SAP DB ready (${meta.count} items) — open Database to update`);
+      } else {
+        if (banner) banner.hidden = true;
+        if (topDbChip) {
+          topDbChip.classList.remove('has-update');
+          topDbChip.title = '';
+        }
       }
-    } else if (lblAdmin) {
-      lblAdmin.textContent = 'Not published yet';
+    } else {
+      if (lblAdmin) lblAdmin.textContent = 'Not published yet';
+      if (topDbChip) topDbChip.classList.remove('has-update');
     }
   } catch {}
 }
 
-async function pullCompanyDatabase() {
-  if (!navigator.onLine) { showToast('Offline — connect to internet first.'); return; }
-  setLoading(true, 'Downloading Company SAP Database...', 'Connecting...');
+async function pullCompanyDatabase(silent = false) {
+  if (!navigator.onLine) {
+    if (!silent) showToast('Offline — connect to internet first.');
+    return;
+  }
+  if (!silent) setLoading(true, 'Downloading Company SAP Database...', 'Connecting...');
   try {
     const { meta, items } = await downloadCompanyDatabase(msg => {
-      if ($('loadingSub')) $('loadingSub').textContent = msg;
+      if (!silent && $('loadingSub')) $('loadingSub').textContent = msg;
     });
     STATE.dbItems = items;
     STATE.dbFileName = meta.fileName || 'Company_DB.xlsx';
@@ -1265,15 +1287,21 @@ async function pullCompanyDatabase() {
     await idbSet('db_stats', STATE.dbStats);
     await idbSet('db_cloud_ver', Number(meta.version || Date.now()));
     if ($('dbUpdateBanner')) $('dbUpdateBanner').hidden = true;
+    if ($('btnTopDb')) {
+      $('btnTopDb').classList.remove('has-update');
+      $('btnTopDb').title = '';
+    }
     updateTopDbBadge();
     resetDbFilters();
     if (STATE.poRows.length > 0) rematchAll(false);
     haptic(15);
     showToast(`Synced ${items.length} SAP items from Company Cloud ✓`);
   } catch (err) {
-    await appAlert('Could not download company database:\n' + formatFirebaseError(err), 'Cloud DB Sync');
+    if (!silent) {
+      await appAlert('Could not download company database:\n' + formatFirebaseError(err), 'Cloud DB Sync');
+    }
   } finally {
-    setLoading(false);
+    if (!silent) setLoading(false);
   }
 }
 
@@ -1294,6 +1322,11 @@ async function publishLocalDatabaseToCompany() {
     });
     await idbSet('db_cloud_ver', Number(meta.version || Date.now()));
     if ($('lblAdminDbStatus')) $('lblAdminDbStatus').textContent = `Cloud: ${meta.count} (Just now)`;
+    if ($('dbUpdateBanner')) $('dbUpdateBanner').hidden = true;
+    if ($('btnTopDb')) {
+      $('btnTopDb').classList.remove('has-update');
+      $('btnTopDb').title = '';
+    }
     haptic(20);
     showToast(`Published ${meta.count} items to all users ✓`);
   } catch (err) {
@@ -2420,8 +2453,8 @@ function bindEvents() {
     const txt = `Approx. BOM — ${STATE.poSourceName || 'Order'}\nSplice Plates: ${bom.splicePlates}\nBolts & Nuts (sets): ${bom.boltsSets}\nSupport Brackets (~1.5m): ${bom.supportBrackets}\nCover Clamps: ${bom.coverClamps}\n(Site estimate — verify against spec)`;
     copyText(txt, 'BOM estimate copied ✓');
   });
-  $('btnPullCompanyDb')?.addEventListener('click', pullCompanyDatabase);
-  $('btnBannerPullDb')?.addEventListener('click', pullCompanyDatabase);
+  $('btnPullCompanyDb')?.addEventListener('click', () => pullCompanyDatabase(false));
+  $('btnBannerPullDb')?.addEventListener('click', () => pullCompanyDatabase(false));
   $('btnPublishCompanyDb')?.addEventListener('click', publishLocalDatabaseToCompany);
   $('btnOpenRefGuide')?.addEventListener('click', () => openModal('mdlRefGuide'));
 
@@ -2676,6 +2709,13 @@ function bindEvents() {
     await idbSet('db_items', []);
     await idbSet('db_name', '');
     await idbSet('db_stats', null);
+    await idbSet('db_cloud_ver', 0);
+    if (STATE.companyDbMeta && STATE.companyDbMeta.count && $('dbUpdateBanner')) {
+      const dt = STATE.companyDbMeta.updatedAt ? new Date(STATE.companyDbMeta.updatedAt).toLocaleDateString('en-GB') : '';
+      $('lblDbUpdateMsg').textContent = `☁️ Company DB ready: ${STATE.companyDbMeta.count} items (${dt})`;
+      $('dbUpdateBanner').hidden = false;
+      $('btnTopDb')?.classList.add('has-update');
+    }
     updateTopDbBadge();
     renderDbSearch();
     showToast('Saved database cleared');
@@ -3046,7 +3086,9 @@ async function applyAuthenticatedUserStorage(uid) {
         STATE.prefs = { ...STATE.prefs, ...cp };
         savePrefs(STATE.prefs);
         applyTheme(STATE.prefs.theme);
-        applyLanguage(STATE.prefs.lang || 'en');
+        const syncedLang = STATE.prefs.lang || 'en';
+        applyLanguage(syncedLang);
+        setGlobalLang(syncedLang);
       }
     }).catch(() => {});
     syncOrdersWithCloud(true).catch(() => {});
