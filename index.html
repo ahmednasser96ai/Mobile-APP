@@ -26,7 +26,7 @@
         <img src="./logo.png" alt="KAMA Logo" width="48" height="48" style="border-radius:10px;">
         <div>
           <h2 class="auth-title">kama mobile APP</h2>
-          <div class="auth-sub">Construction Sector • v3.3.0 • Company Access</div>
+          <div class="auth-sub">Construction Sector • v4.0.0 • Company Access</div>
         </div>
       </div>
 
@@ -36,39 +36,58 @@
           <button type="button" class="seg-btn" id="btnAuthModeUp">Create Account</button>
         </div>
 
-        <div class="field" id="authNameWrap" style="margin-bottom:10px;" hidden>
-          <label for="authName">Full Name</label>
-          <input type="text" id="authName" placeholder="e.g. Mohamed Ali" autocomplete="name">
-        </div>
-
-        <div class="field" style="margin-bottom:10px;">
-          <label for="authEmail">Company Email (@kamamanufacturing.com)</label>
-          <input type="email" id="authEmail" class="mono" placeholder="name@kamamanufacturing.com" autocomplete="email">
-        </div>
-
-        <div class="field" style="margin-bottom:10px;">
-          <label for="authPass">Password</label>
-          <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password">
-        </div>
-
-        <div id="authRecoveryWrap" style="margin-bottom:12px;" hidden>
-          <div class="field" style="margin-bottom:6px;">
-            <label for="authRecoveryEmail">Recovery Email (Required — Gmail)</label>
-            <input type="email" id="authRecoveryEmail" class="mono" placeholder="yourname@gmail.com" autocomplete="email" required>
+        <div id="authMainFields">
+          <div class="field" id="authNameWrap" style="margin-bottom:10px;" hidden>
+            <label for="authName">Full Name</label>
+            <input type="text" id="authName" placeholder="e.g. Mohamed Ali" autocomplete="name">
           </div>
-          <div class="auth-hint" style="font-size:11.5px;">
-            Required so <b>Forgot Password</b> links always reach you instantly, bypassing company email filtering. Use a personal email (not <b>@kamamanufacturing.com</b>).
+
+          <div class="field" style="margin-bottom:10px;">
+            <label for="authEmail">Company Email (@kamamanufacturing.com)</label>
+            <input type="email" id="authEmail" class="mono" placeholder="name@kamamanufacturing.com" autocomplete="email">
           </div>
+
+          <div class="field" style="margin-bottom:10px;">
+            <label for="authPass">Password</label>
+            <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password">
+          </div>
+
+          <div id="authRecoveryWrap" style="margin-bottom:12px;" hidden>
+            <div class="field" style="margin-bottom:6px;">
+              <label for="authRecoveryEmail">Recovery Email (Required — Gmail)</label>
+              <input type="email" id="authRecoveryEmail" class="mono" placeholder="yourname@gmail.com" autocomplete="email" required>
+            </div>
+            <div class="auth-hint" style="font-size:11.5px;">
+              Required so <b>Forgot Password</b> codes always reach you instantly, bypassing company email filtering. Use a personal email (not <b>@kamamanufacturing.com</b>).
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-blue btn-full" id="btnAuthSubmit" style="margin-bottom:8px;">Sign In →</button>
+          <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot" style="margin-bottom:8px;">Forgot Password?</button>
         </div>
 
-        <button type="button" class="btn btn-blue btn-full" id="btnAuthSubmit" style="margin-bottom:8px;">Sign In →</button>
-        <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot" style="margin-bottom:8px;">Forgot Password?</button>
+        <!-- IN-APP 6-DIGIT VERIFICATION CODE RESET PANEL (v4.0.0) -->
+        <div id="authOtpPanel" hidden>
+          <div class="field" style="margin-bottom:10px;">
+            <label for="authOtpCode">6-Digit Verification Code</label>
+            <input type="text" inputmode="numeric" maxlength="6" id="authOtpCode" class="mono otp-code-input" placeholder="123456" autocomplete="one-time-code">
+          </div>
+          <div class="field" style="margin-bottom:12px;">
+            <label for="authOtpNewPass">New Password (min 6 chars)</label>
+            <input type="password" id="authOtpNewPass" placeholder="••••••••" autocomplete="new-password">
+          </div>
+          <button type="button" class="btn btn-green btn-full" id="btnVerifyOtp" style="margin-bottom:8px;">✅ Reset Password &amp; Sign In</button>
+          <div class="btn-row" style="margin-bottom:8px;">
+            <button type="button" class="btn btn-sm" id="btnOtpResend" style="flex:1;">🔄 Resend Code</button>
+            <button type="button" class="btn btn-sm" id="btnOtpCancel" style="flex:1;">← Back</button>
+          </div>
+        </div>
 
         <div class="auth-msg" id="authMsg" hidden></div>
 
         <div class="auth-help-box" id="authResetHelp" hidden>
           <div>
-            <b>Didn't receive the reset email?</b><br>
+            <b>Didn't receive the code?</b><br>
             Check <b>Junk Email</b> or Microsoft 365
             <a href="https://security.microsoft.com/quarantine" target="_blank" rel="noopener noreferrer">Quarantine</a>.
             Once signed in, tap <b>👤</b> in the top bar to add a personal Gmail recovery email.
@@ -105,7 +124,7 @@
       <div class="brand-txt">
         <h1 class="brand-title">kama mobile APP</h1>
         <div class="brand-sector" style="font-size:11px;opacity:.85">Construction Sector</div>
-        <div class="brand-sub"><span>v3.3.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+        <div class="brand-sub"><span>v4.0.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       </div>
     </div>
     <div class="top-right">
@@ -522,9 +541,6 @@
           <span>🔑 Password Reset Requests (<span id="lblResetCnt">0</span>)</span>
           <button type="button" class="btn btn-sm btn-sky" id="btnRefreshResets">🔄 Refresh</button>
         </div>
-        <div class="sec-note" style="margin-bottom:8px;">
-          If Microsoft 365 blocks Firebase's default reset email for <b>@kamamanufacturing.com</b>, employee requests appear here so you can resend or assist directly from your Gmail.
-        </div>
         <div id="resetReqsList"></div>
       </div>
 
@@ -532,9 +548,6 @@
         <div class="card-title">
           <span>👥 Registered Mobile Users (<span id="lblUsersCnt">0</span>)</span>
           <button type="button" class="btn btn-sm btn-sky" id="btnRefreshUsers">🔄 Refresh</button>
-        </div>
-        <div class="sec-note" style="margin-bottom:8px;">
-          Every employee who signs up with <b>@kamamanufacturing.com</b> enters immediately and appears here automatically. Main Admin (<b>ahmed.nasser96.ai@gmail.com</b>) can Block, Promote/Demote Admins, or Delete users.
         </div>
         <div class="field" style="margin-bottom:10px;">
           <input type="search" id="userSearch" placeholder="🔍 Search users by name, email, or role..." autocomplete="off">
@@ -548,9 +561,6 @@
           <div class="btn-row">
             <button type="button" class="btn btn-sm btn-sky" id="btnGistFetch">🔄 Fetch Gist</button>
           </div>
-        </div>
-        <div class="sec-note">
-          ⚠️ Security Note: Gist credentials are never stored in source code. Enter your <b>Username</b> and <b>Gist ID</b> once on your own device, and use a <b>Fine-grained Token</b> scoped only to Gists.
         </div>
         <div class="form-grid" style="margin-bottom:8px;">
           <div class="field">
@@ -867,7 +877,7 @@
         <input type="email" id="accRecoveryEmail" class="mono" placeholder="yourname@gmail.com" autocomplete="email">
       </div>
       <div class="muted" style="font-size:11.5px; margin-bottom:8px;">
-        If you forget your password, reset links go here first — bypassing company Microsoft 365 filtering.
+        If you forget your password, reset codes go here first — bypassing company Microsoft 365 filtering.
       </div>
       <button type="button" class="btn btn-sky btn-full" id="btnSaveRecoveryEmail" style="margin-bottom:14px;">💾 Save Recovery Email</button>
 
@@ -907,11 +917,11 @@
         <input type="email" id="recTargetInput" class="mono" placeholder="employee@gmail.com" autocomplete="email">
       </div>
       <div class="muted" style="font-size:11.5px; margin-bottom:12px;">
-        Enter a personal email (not <b>@kamamanufacturing.com</b>) so password reset links bypass company email filtering.
+        Enter a personal email (not <b>@kamamanufacturing.com</b>) so password reset codes bypass company email filtering.
       </div>
       <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;">
         <button type="button" class="btn btn-sky btn-full" id="btnSaveUserRecovery">💾 Save Recovery Email</button>
-        <button type="button" class="btn btn-green btn-full" id="btnSaveAndSendUserRecovery">📨 Save &amp; Send Reset Link Now</button>
+        <button type="button" class="btn btn-green btn-full" id="btnSaveAndSendUserRecovery">📨 Save &amp; Send Reset Code Now</button>
       </div>
       <div class="auth-msg" id="recMsg" hidden></div>
     </div>

@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v3.3.0 — Email + Password Auth, Recovery Email & Reset Flow
+// KAMA Mobile APP v4.0.0 — Email + Password Auth, Recovery Email & Plain-Text OTP Reset
 // ============================================================================
 // 100% Free Firebase Spark Plan (No Credit Card / No Blaze / No IT Needed!)
 // - Every user has their own password (protects personal data per user).
@@ -400,7 +400,7 @@ export async function sendCompanyPasswordReset(email) {
     const resp = await fetch(CUSTOM_RESET_WEBHOOK_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ email: e })
+      body: JSON.stringify({ action: 'request_otp', email: e })
     });
     const text = await resp.text();
     let data = {};
@@ -408,10 +408,43 @@ export async function sendCompanyPasswordReset(email) {
     if (!resp.ok || data.ok === false) {
       throw new Error(data.error || `Reset service failed (HTTP ${resp.status}).`);
     }
-    return { via: 'gmail_backend', sentToRecovery: Boolean(data.sentToRecovery) };
+    return {
+      via: 'gmail_backend',
+      mode: data.mode === 'otp' ? 'otp' : 'link',
+      sentToRecovery: Boolean(data.sentToRecovery)
+    };
   }
   await sendPasswordResetEmail(auth, e);
-  return { via: 'firebase_default', sentToRecovery: false };
+  return { via: 'firebase_default', mode: 'link', sentToRecovery: false };
+}
+
+export async function confirmPasswordResetOtp(email, code, newPassword) {
+  const e = normalizeEmail(email);
+  if (!isCompanyEmail(e)) {
+    throw new Error(`Enter your @${ALLOWED_DOMAIN} email first.`);
+  }
+  const cleanCode = String(code || '').trim();
+  if (!/^\d{6}$/.test(cleanCode)) {
+    throw new Error('Enter the 6-digit verification code from the email.');
+  }
+  if (!newPassword || newPassword.length < 6) {
+    throw new Error('New password must be at least 6 characters.');
+  }
+  if (!CUSTOM_RESET_WEBHOOK_URL) {
+    throw new Error('Reset service is not configured yet.');
+  }
+  const resp = await fetch(CUSTOM_RESET_WEBHOOK_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: 'verify_otp', email: e, code: cleanCode, newPassword })
+  });
+  const text = await resp.text();
+  let data = {};
+  try { data = JSON.parse(text); } catch {}
+  if (!resp.ok || data.ok === false) {
+    throw new Error(data.error || `Verification failed (HTTP ${resp.status}).`);
+  }
+  return data;
 }
 
 export async function submitPasswordResetRequest(email, note = '') {

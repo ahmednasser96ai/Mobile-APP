@@ -1,15 +1,15 @@
-kama Mobile APP v3.3.0 (100% Free Spark Plan — No Credit Card / No IT Needed)
+kama Mobile APP v4.0.0 (100% Free Spark Plan — No Credit Card / No IT Needed)
 ==============================================================================
 1. Upload all root files directly to GitHub (ahmednasser96ai/Mobile-APP).
-   In Firebase Console:
-   - Keep Email/Password + Google enabled in Authentication -> Sign-in method.
-   - Ensure ahmednasser96ai.github.io is listed in Authentication -> Settings -> Authorized domains.
-   - Ensure server_setup/firestore.rules is published in Firestore Database -> Rules
-     (Main Admin: ahmed.nasser96.ai@gmail.com).
-   - No Apps Script changes needed! Your existing live URL stays connected in firebase-auth.js.
-2. What's new in v3.3.0:
-   - Personal Recovery Email is now REQUIRED on Create Account (and cannot be @kamamanufacturing.com).
-   - Admin panel shows a clear amber indicator for any existing user without a recovery email.
-   - Added 📧 Recovery button next to every user (and on Reset Requests) so Admin can add/edit
-     an employee's personal Gmail from the phone and optionally Save & Send Reset Link in one tap!
-   - Delete user button kept unchanged; mobile app stays independent from desktop PO JSON.
+2. Update your EXISTING Google Apps Script deployment (keeps the EXACT same URL!):
+   - Paste server_setup/apps-script-reset.gs into Code.gs on script.google.com
+     (signed in as ahmed.nasser96.ai@gmail.com) and Save.
+   - Click Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy.
+3. What's new in v4.0.0:
+   - Plain-text 6-digit OTP password reset (ZERO links, ZERO HTML, ZERO "KAMA" display-name
+     spoofing) to prevent Microsoft 365 Safe Links / phishing filters from blocking emails.
+   - In-app Reset Code + New Password screen (#authOtpPanel) with auto sign-in after reset.
+   - Server-side salted SHA-256 OTP hash, 10-min expiry, max 5 attempts, LockService guard.
+   - Clean Admin tab: removed all 3 yellow .sec-note boxes as requested.
+   - Keeps all v3.3.0 features (required personal recovery email on signup, Admin 📧 Recovery
+     editor modal, Delete button untouched, no desktop PO JSON export).
