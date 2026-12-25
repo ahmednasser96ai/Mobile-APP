@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.20 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v1.0.21 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -2585,12 +2585,15 @@ async function loadRegisteredUsers() {
         }
       }
 
-      return `<div class="user-row ${isBlk ? 'blocked' : ''}" style="flex-wrap:wrap;">
+      return `<div class="user-row ${isBlk ? 'blocked' : ''}">
         <div class="user-meta">
-          <div class="user-email">${escHtml(u.email || '')} ${badge}</div>
+          <div class="user-head">
+            <span class="user-email">${escHtml(u.email || '')}</span>
+            ${badge}
+          </div>
           <div class="user-sub">${escHtml(u.name || '')} • Last login: ${escHtml(lastDt)}</div>
         </div>
-        ${btns.length ? `<div class="btn-row" style="gap:6px;flex-wrap:wrap;">${btns.join('')}</div>` : ''}
+        ${btns.length ? `<div class="user-actions">${btns.join('')}</div>` : ''}
       </div>`;
     }).join('');
   } catch (err) {
