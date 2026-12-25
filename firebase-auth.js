@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.0.0 — Auth, Optional Recovery Email, OTP Reset, Cloud Sync & Audit Log
+// KAMA Mobile APP v1.1.0 — Auth, Optional Recovery Email, OTP Reset, Cloud Sync & OneDrive Auto-Sync
 // ============================================================================
 // 100% Free Firebase Spark Plan (No Credit Card / No Blaze / No IT Needed!)
 // - Every user has their own password (protects personal data per user).
@@ -751,4 +751,65 @@ export async function downloadCompanyDatabase(onProgress) {
     }
   }
   return { meta, items };
+}
+
+// ==================== ONEDRIVE / CLOUD AUTO-SYNC (via Apps Script) ====================
+export async function fetchCompanyRawDbMeta() {
+  const snap = await getDoc(doc(db, 'company_db', 'raw_meta'));
+  return snap.exists() ? (snap.data() || null) : null;
+}
+
+export async function downloadCompanyRawXlsx(meta, onProgress) {
+  const targetMeta = meta || await fetchCompanyRawDbMeta();
+  if (!targetMeta || !Number(targetMeta.chunkCount)) {
+    throw new Error('No OneDrive-synced database found yet.');
+  }
+  let b64 = '';
+  for (let i = 0; i < Number(targetMeta.chunkCount); i++) {
+    if (onProgress) onProgress(`Downloading Excel part ${i + 1} / ${targetMeta.chunkCount}...`);
+    const snap = await getDoc(doc(db, 'company_db', `raw_xlsx_${i}`));
+    if (!snap.exists()) throw new Error(`Missing raw Excel chunk ${i}.`);
+    b64 += String((snap.data() && snap.data().data) || '');
+  }
+  const binStr = atob(b64);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  return { meta: targetMeta, bytes };
+}
+
+async function callOneDriveWebhook(action, extra = {}) {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Must be signed in as Admin.');
+  if (!CUSTOM_RESET_WEBHOOK_URL) {
+    throw new Error('Apps Script webhook URL is not configured.');
+  }
+  const idToken = await user.getIdToken();
+  const resp = await fetch(CUSTOM_RESET_WEBHOOK_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action, idToken, ...extra })
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    throw new Error(data.error || `Request failed (HTTP ${resp.status}). Update Apps Script to v1.1.0 first.`);
+  }
+  return data;
+}
+
+export function getOneDriveSyncStatus() {
+  return callOneDriveWebhook('onedrive_status');
+}
+
+export function saveAndSyncOneDriveUrl(oneDriveUrl) {
+  return callOneDriveWebhook('onedrive_save_and_sync', { oneDriveUrl: String(oneDriveUrl || '').trim() });
+}
+
+export function triggerOneDriveSyncNow(force = false) {
+  return callOneDriveWebhook('onedrive_sync_now', { force: Boolean(force) });
+}
+
+export function clearOneDriveUrl() {
+  return callOneDriveWebhook('onedrive_clear');
 }

@@ -26,7 +26,7 @@
         <img src="./logo.png" alt="KAMA Logo" width="48" height="48" class="auth-logo">
         <div>
           <h2 class="auth-title">kama mobile APP</h2>
-          <div class="auth-sub">Construction Sector • v1.0.0 • Company Access</div>
+          <div class="auth-sub">Construction Sector • v1.1.0 • Company Access</div>
         </div>
         <button type="button" class="icon-btn lang-btn" id="btnAuthLang" style="margin-inline-start:auto;" aria-label="Switch language">عربي</button>
       </div>
@@ -140,7 +140,7 @@
       </button>
     </div>
     <div class="app-bar-meta">
-      <div class="brand-sub"><span>v1.0.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+      <div class="brand-sub"><span>v1.1.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       <div class="top-right">
         <button type="button" class="icon-btn lang-btn" id="btnLang" aria-label="Switch language" title="AR / EN">ع</button>
         <button type="button" class="icon-btn" id="btnAccount" aria-label="Account settings" title="Account settings" hidden>👤</button>
@@ -629,6 +629,17 @@
           <span class="muted" id="lblAdminDbStatus">Local</span>
         </div>
         <button type="button" class="btn btn-blue btn-full" id="btnPublishCompanyDb" data-i18n="publishDb">☁️ Publish Local DB to All Users</button>
+        <div class="auth-divider"><span data-i18n="odDivider">ONEDRIVE / CLOUD AUTO-SYNC</span></div>
+        <div class="field" style="margin-bottom:8px;">
+          <label for="inpOneDriveUrl" data-i18n="odUrlLbl">OneDrive / SharePoint / Google Drive Excel Link</label>
+          <input type="url" id="inpOneDriveUrl" class="mono" placeholder="https://1drv.ms/x/..." autocomplete="off">
+        </div>
+        <div class="btn-row" style="margin-bottom:6px;">
+          <button type="button" class="btn btn-sm btn-green" id="btnSaveOneDrive" data-i18n="odSaveSync" style="flex:1.4;">💾 Save &amp; Sync Now</button>
+          <button type="button" class="btn btn-sm btn-sky" id="btnSyncOneDriveNow" data-i18n="odCheckNow" style="flex:1;">🔄 Check Now</button>
+          <button type="button" class="btn btn-sm btn-red" id="btnClearOneDrive" title="Disconnect OneDrive link" aria-label="Disconnect OneDrive link">🗑️</button>
+        </div>
+        <div class="muted" id="lblOneDriveStatus" style="font-size:11.5px; line-height:1.45; white-space:pre-line;">Not linked yet.</div>
       </div>
 
       <div class="card">

@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.0.0 — Full Bilingual EN / AR Dictionary (RTL/LTR)
+// KAMA Mobile APP v1.1.0 — Full Bilingual EN / AR Dictionary (RTL/LTR)
 // ============================================================================
 
 const DICT = {
@@ -78,6 +78,10 @@ const DICT = {
     refresh: '🔄 تحديث',
     companyDbTitle: '☁️ قاعدة بيانات SAP للشركة',
     publishDb: '☁️ نشر قاعدة البيانات لكل الموظفين',
+    odDivider: 'مزامنة تلقائية من ONEDRIVE / السحابة',
+    odUrlLbl: 'رابط ملف Excel على OneDrive أو SharePoint أو Google Drive',
+    odSaveSync: '💾 حفظ ومزامنة الآن',
+    odCheckNow: '🔄 فحص التحديث',
     autoSyncLabel: 'تحديث تلقائي لقاعدة البيانات عند نزول إصدار جديد',
     insightsTitle: '📊 إحصائيات الاستخدام والمطابقة',
     auditLogTitle: '📝 سجل نشاط الأدمن',
@@ -216,6 +220,10 @@ const DICT = {
     refresh: '🔄 Refresh',
     companyDbTitle: '☁️ Company SAP Database',
     publishDb: '☁️ Publish Local DB to All Users',
+    odDivider: 'ONEDRIVE / CLOUD AUTO-SYNC',
+    odUrlLbl: 'OneDrive / SharePoint / Google Drive Excel Link',
+    odSaveSync: '💾 Save & Sync Now',
+    odCheckNow: '🔄 Check Now',
     autoSyncLabel: 'Auto-update Company DB silently when a new version is published',
     insightsTitle: '📊 Usage & Matching Insights',
     auditLogTitle: '📝 Admin Activity Log',

@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.0 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v1.1.0 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -41,8 +41,14 @@ import {
   logAdminAction,
   fetchAdminAuditLogs,
   fetchCompanyDatabaseMeta,
+  fetchCompanyRawDbMeta,
   publishCompanyDatabase,
   downloadCompanyDatabase,
+  downloadCompanyRawXlsx,
+  getOneDriveSyncStatus,
+  saveAndSyncOneDriveUrl,
+  triggerOneDriveSyncNow,
+  clearOneDriveUrl,
   formatFirebaseError,
   isMainAdminEmail,
   MAIN_ADMIN_EMAIL
@@ -1495,34 +1501,57 @@ async function loadAdminAuditLog() {
 }
 
 // ---------------- Centralized Company SAP Database Sync ----------------
+async function resolveLatestCloudDbMeta() {
+  const [mRes, rRes] = await Promise.allSettled([
+    fetchCompanyDatabaseMeta(),
+    fetchCompanyRawDbMeta()
+  ]);
+  const jsonMeta = (mRes.status === 'fulfilled' && mRes.value && mRes.value.count) ? mRes.value : null;
+  const rawMeta = (rRes.status === 'fulfilled' && rRes.value && Number(rRes.value.chunkCount) > 0) ? rRes.value : null;
+  const jsonVer = jsonMeta ? Number(jsonMeta.version || 0) : 0;
+  const rawVer = rawMeta ? Number(rawMeta.version || 0) : 0;
+  if (rawMeta && rawVer >= jsonVer) {
+    return { source: 'raw', meta: rawMeta, version: rawVer };
+  }
+  if (jsonMeta) {
+    return { source: 'json', meta: jsonMeta, version: jsonVer };
+  }
+  return null;
+}
+
 async function checkCompanyDbUpdates() {
   if (!navigator.onLine || !STATE.activeUserUid) return;
   try {
-    const meta = await fetchCompanyDatabaseMeta();
-    STATE.companyDbMeta = meta;
+    const latest = await resolveLatestCloudDbMeta();
+    STATE.companyDbMeta = latest ? latest.meta : null;
+    STATE.companyDbSource = latest ? latest.source : '';
     const banner = $('dbUpdateBanner');
     const lblAdmin = $('lblAdminDbStatus');
     const topDbChip = $('btnTopDb');
-    if (meta && meta.count) {
+    if (latest) {
+      const { source, meta, version } = latest;
       const dt = meta.updatedAt ? new Date(meta.updatedAt).toLocaleDateString('en-GB') : '';
-      if (lblAdmin) lblAdmin.textContent = `Cloud: ${meta.count} (${dt})`;
+      const srcLabel = source === 'raw'
+        ? `OneDrive (${dt})`
+        : `${meta.count} (${dt})`;
+      if (lblAdmin) lblAdmin.textContent = `Cloud: ${srcLabel}`;
       const localVer = Number(await idbGet('db_cloud_ver').catch(() => 0)) || 0;
-      const hasNew = Number(meta.version || 0) > localVer;
+      const hasNew = version > localVer;
       if (hasNew) {
         if (STATE.dbItems.length === 0 || STATE.prefs.autoSyncDb !== false) {
-          // Auto-update silently for new users or when Auto-Sync is enabled (default ON)
           await pullCompanyDatabase(true, STATE.dbItems.length > 0);
           return;
         }
+        const desc = source === 'raw' ? `OneDrive Excel (${dt})` : `${meta.count} items (${dt})`;
         if (banner) {
-          $('lblDbUpdateMsg').textContent = `☁️ New Company DB ready: ${meta.count} items (${dt})`;
+          $('lblDbUpdateMsg').textContent = `☁️ New Company DB ready: ${desc}`;
           banner.hidden = false;
         }
         if (topDbChip) {
           topDbChip.classList.add('has-update');
-          topDbChip.title = `New Company DB ready (${meta.count} items) — tap to open Database`;
+          topDbChip.title = `New Company DB ready: ${desc} — tap to open Database`;
         }
-        showToast(`☁️ New Company SAP DB ready (${meta.count} items) — open Database to update`);
+        showToast(`☁️ New Company SAP DB ready (${desc}) — open Database to update`);
       } else {
         if (banner) banner.hidden = true;
         if (topDbChip) {
@@ -1544,33 +1573,90 @@ async function pullCompanyDatabase(silent = false, isAutoUpdate = false) {
   }
   if (!silent) setLoading(true, 'Downloading Company SAP Database...', 'Connecting...');
   try {
-    const { meta, items } = await downloadCompanyDatabase(msg => {
-      if (!silent && $('loadingSub')) $('loadingSub').textContent = msg;
-    });
+    const latest = await resolveLatestCloudDbMeta();
+    if (!latest) throw new Error('No published company database found yet.');
+    let items = [];
+    let fileName = 'Company_DB.xlsx';
+    let stats = null;
+    let ver = latest.version || Date.now();
+    const isOneDrive = latest.source === 'raw';
+
+    if (isOneDrive) {
+      const { meta, bytes } = await downloadCompanyRawXlsx(latest.meta, msg => {
+        if (!silent && $('loadingSub')) $('loadingSub').textContent = msg;
+      });
+      if (!silent && $('loadingSub')) $('loadingSub').textContent = 'Parsing Excel workbook...';
+      const XLSX = await ensureXlsx();
+      const wb = XLSX.read(bytes, { type: 'array' });
+      const parsed = parseDatabaseWorkbookWithStats(wb, XLSX.utils);
+      if (!parsed.items || parsed.items.length === 0) {
+        throw new Error('OneDrive Excel file contains no valid SAP items.');
+      }
+      items = parsed.items;
+      stats = parsed.stats || null;
+      fileName = meta.fileName || 'OneDrive_DataBase.xlsx';
+      ver = Number(meta.version || Date.now());
+    } else {
+      const res = await downloadCompanyDatabase(msg => {
+        if (!silent && $('loadingSub')) $('loadingSub').textContent = msg;
+      });
+      items = res.items;
+      fileName = res.meta.fileName || 'Company_DB.xlsx';
+      stats = res.meta.stats || null;
+      ver = Number(res.meta.version || Date.now());
+    }
+
     STATE.dbItems = items;
-    STATE.dbFileName = meta.fileName || 'Company_DB.xlsx';
-    STATE.dbStats = meta.stats || null;
+    STATE.dbFileName = fileName;
+    STATE.dbStats = stats;
     rebuildDbIndexAndEnsureHay();
     await idbSet('db_items', items);
     await idbSet('db_name', STATE.dbFileName);
     await idbSet('db_stats', STATE.dbStats);
-    await idbSet('db_cloud_ver', Number(meta.version || Date.now()));
+    await idbSet('db_cloud_ver', ver);
     if ($('dbUpdateBanner')) $('dbUpdateBanner').hidden = true;
     if ($('btnTopDb')) {
       $('btnTopDb').classList.remove('has-update');
       $('btnTopDb').title = '';
     }
+    if (isOneDrive && $('lblAdminDbStatus')) {
+      const dt = latest.meta.updatedAt ? new Date(latest.meta.updatedAt).toLocaleDateString('en-GB') : '';
+      $('lblAdminDbStatus').textContent = `Cloud: ${items.length} • OneDrive (${dt})`;
+    }
     updateTopDbBadge();
     resetDbFilters();
     if (STATE.poRows.length > 0) rematchAll(false);
     haptic(15);
-    showToast(isAutoUpdate ? `🔄 Company SAP DB auto-updated: ${items.length} items ✓` : `Synced ${items.length} SAP items from Company Cloud ✓`);
+    const fromTxt = isOneDrive ? 'OneDrive' : 'Company Cloud';
+    showToast(isAutoUpdate ? `🔄 SAP DB auto-updated from ${fromTxt}: ${items.length} items ✓` : `Synced ${items.length} SAP items from ${fromTxt} ✓`);
   } catch (err) {
     if (!silent) {
       await appAlert('Could not download company database:\n' + formatFirebaseError(err), 'Cloud DB Sync');
     }
   } finally {
     if (!silent) setLoading(false);
+  }
+}
+
+async function loadOneDriveAdminStatus() {
+  const lbl = $('lblOneDriveStatus');
+  if (!lbl || !STATE.userIsAdmin || !navigator.onLine) return;
+  try {
+    const st = await getOneDriveSyncStatus();
+    if (!st.configured) {
+      lbl.textContent = getLang() === 'ar'
+        ? 'غير مربوط بعد — الصق رابط مشاركة الملف (Anyone with the link can view).'
+        : 'Not linked yet — paste a sharing link ("Anyone with the link can view").';
+      return;
+    }
+    const lastSync = st.lastSync ? new Date(st.lastSync).toLocaleString('en-GB') : '—';
+    const trig = st.autoTriggerActive ? '⏱️ Auto 15m ON' : '⚠️ Run setupAutoSyncTrigger once in Apps Script';
+    const err = st.lastError ? `\n⚠️ ${st.lastError}` : '';
+    lbl.textContent = `Linked: ${st.lastFile || st.urlPreview} • Last sync: ${lastSync} • ${trig}${err}`;
+  } catch {
+    lbl.textContent = getLang() === 'ar'
+      ? 'حدّث كود Google Apps Script إلى v1.1.0 لتفعيل المزامنة التلقائية من OneDrive.'
+      : 'Update Google Apps Script to v1.1.0 to enable OneDrive auto-sync.';
   }
 }
 
@@ -2797,6 +2883,53 @@ function bindEvents() {
   $('btnPullCompanyDb')?.addEventListener('click', () => pullCompanyDatabase(false));
   $('btnBannerPullDb')?.addEventListener('click', () => pullCompanyDatabase(false));
   $('btnPublishCompanyDb')?.addEventListener('click', publishLocalDatabaseToCompany);
+  $('btnSaveOneDrive')?.addEventListener('click', async () => {
+    const url = ($('inpOneDriveUrl')?.value || '').trim();
+    if (!url) {
+      showToast('Paste your OneDrive / SharePoint / Google Drive Excel link first.');
+      return;
+    }
+    setLoading(true, 'Linking & syncing OneDrive Excel...', 'Connecting via Apps Script...');
+    try {
+      const res = await saveAndSyncOneDriveUrl(url);
+      logAdminActionSafely('LINK_ONEDRIVE', `Linked OneDrive DB (${res.fileName || 'Excel'})`).catch(() => {});
+      await loadOneDriveAdminStatus();
+      await pullCompanyDatabase(false, false);
+      showToast(`OneDrive linked & synced (${res.fileName || 'Excel'}) ✓`);
+    } catch (err) {
+      await appAlert('OneDrive Sync Error:\n' + formatFirebaseError(err), 'OneDrive Sync');
+    } finally {
+      setLoading(false);
+    }
+  });
+  $('btnSyncOneDriveNow')?.addEventListener('click', async () => {
+    setLoading(true, 'Checking OneDrive for changes...', 'Please wait...');
+    try {
+      const res = await triggerOneDriveSyncNow(false);
+      await loadOneDriveAdminStatus();
+      if (res.updated) {
+        await pullCompanyDatabase(false, true);
+      } else {
+        showToast('No new changes on OneDrive (already up to date) ✓');
+      }
+    } catch (err) {
+      await appAlert('Check failed:\n' + formatFirebaseError(err), 'OneDrive Sync');
+    } finally {
+      setLoading(false);
+    }
+  });
+  $('btnClearOneDrive')?.addEventListener('click', async () => {
+    if (!await appConfirm('Disconnect the OneDrive auto-sync link?', { title: 'Disconnect OneDrive', confirmText: 'Disconnect', cancelText: 'Cancel', danger: true })) return;
+    try {
+      await clearOneDriveUrl();
+      if ($('inpOneDriveUrl')) $('inpOneDriveUrl').value = '';
+      logAdminActionSafely('UNLINK_ONEDRIVE', 'Disconnected OneDrive DB link').catch(() => {});
+      await loadOneDriveAdminStatus();
+      showToast('OneDrive link disconnected ✓');
+    } catch (err) {
+      showToast(formatFirebaseError(err));
+    }
+  });
   $('btnOpenRefGuide')?.addEventListener('click', () => openModal('mdlRefGuide'));
 
   // Bilingual AR / EN toggle (header + auth overlay)
@@ -3516,6 +3649,7 @@ function applyAuthStateUi(state) {
       loadResetRequests();
       renderAdminInsights().catch(() => {});
       loadAdminAuditLog().catch(() => {});
+      loadOneDriveAdminStatus().catch(() => {});
     }
     return;
   }

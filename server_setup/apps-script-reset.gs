@@ -1,27 +1,32 @@
 // ============================================================================
-// KAMA Mobile APP v4.0.0 — FREE Plain-Text 6-Digit OTP Reset Mailer (Apps Script)
+// KAMA Mobile APP v1.1.0 — FREE OTP Reset Mailer + OneDrive Auto-Sync Engine
 // ============================================================================
 // Runs 100% FREE under ahmed.nasser96.ai@gmail.com:
 //   - NO Credit Card / NO Firebase Blaze Plan / NO IT / NO Node.js CLI
-//   - Sends a PURE PLAIN-TEXT 6-digit verification code (NO links, NO HTML,
-//     NO brand spoofing in sender name) so Microsoft 365 anti-phishing / Safe Links
-//     filters are far less likely to quarantine it!
-//   - If the user has a personal Recovery Email (e.g. Gmail), sends it there
-//     for 100% guaranteed delivery.
-//   - Verifies the code server-side (salted SHA-256 hash, 10-min TTL, max 5
-//     attempts, LockService anti-race) and updates the password via Firebase
-//     Identity Toolkit REST API (accounts:lookup + accounts:update).
+//   - Part 1: Pure plain-text 6-digit OTP password reset (bypasses Microsoft 365
+//     anti-phishing filters; salted SHA-256 hash, 10-min TTL, max 5 attempts).
+//   - Part 2: Automatic OneDrive / SharePoint / Google Drive / Google Sheets
+//     Excel Database sync! Runs server-side (bypasses CORS), checks SHA-256 hash
+//     so it only writes when the Excel file actually changes, and stores raw
+//     Base64 chunks inside Firestore company_db/raw_xlsx_* + company_db/raw_meta.
 //
-// SETUP (updating an existing deployment keeps the EXACT SAME /exec URL!):
-//   Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy
+// SETUP (updating your EXISTING deployment keeps the EXACT SAME /exec URL!):
+//   1. Paste this entire file into Code.gs on script.google.com and Save.
+//   2. Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy.
+//   3. To check OneDrive automatically every 15 minutes even when your phone is off:
+//      In the Apps Script editor, pick `setupAutoSyncTrigger` from the top dropdown
+//      and click Run ONCE (and authorize the trigger permission).
 // ============================================================================
 
 const PROJECT_ID = 'kama-mobile-app';
+const FIREBASE_WEB_API_KEY = 'AIzaSyBf2L-8OcuLB7vGeakNPTuZ7wCycxcDdVk';
 const ALLOWED_DOMAIN = 'kamamanufacturing.com';
 const MAIN_ADMIN_EMAIL = 'ahmed.nasser96.ai@gmail.com';
 const COOLDOWN_SECONDS = 120;
 const OTP_TTL_SECONDS = 600;
 const OTP_MAX_ATTEMPTS = 5;
+const RAW_CHUNK_CHARS = 550000;
+const MAX_XLSX_BYTES = 4 * 1024 * 1024; // 4 MB safety cap (Spark free tier)
 
 function jsonOut(obj) {
   return ContentService
@@ -38,6 +43,11 @@ function base64UrlNoPad(input) {
 
 function sha256Hex(str) {
   const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(str), Utilities.Charset.UTF_8);
+  return bytes.map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join('');
+}
+
+function sha256HexBytes(byteArr) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, byteArr);
   return bytes.map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join('');
 }
 
@@ -109,6 +119,88 @@ function getGoogleAccessToken() {
   return data.access_token;
 }
 
+// ==================== FIREBASE ADMIN ID TOKEN CHECK ====================
+function verifyAdminIdToken(idToken) {
+  const tok = String(idToken || '').trim();
+  if (!tok) throw new Error('Missing Admin authentication token.');
+
+  const resp = UrlFetchApp.fetch(
+    'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(FIREBASE_WEB_API_KEY),
+    {
+      method: 'post',
+      contentType: 'application/json',
+      payload: JSON.stringify({ idToken: tok }),
+      muteHttpExceptions: true
+    }
+  );
+  if (resp.getResponseCode() !== 200) {
+    throw new Error('Invalid or expired sign-in session. Please sign in again.');
+  }
+  const data = JSON.parse(resp.getContentText() || '{}');
+  const u = (Array.isArray(data.users) && data.users[0]) ? data.users[0] : null;
+  if (!u || !u.email || !u.localId) {
+    throw new Error('Could not verify user identity.');
+  }
+  const email = String(u.email).trim().toLowerCase();
+  if (email === MAIN_ADMIN_EMAIL) return { email: email, uid: String(u.localId) };
+
+  // Check Firestore role for non-main Admins
+  const accessToken = getGoogleAccessToken();
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${encodeURIComponent(u.localId)}`;
+  const uResp = UrlFetchApp.fetch(docUrl, {
+    method: 'get',
+    headers: { Authorization: 'Bearer ' + accessToken },
+    muteHttpExceptions: true
+  });
+  if (uResp.getResponseCode() !== 200) throw new Error('Admin access required.');
+  const uDoc = JSON.parse(uResp.getContentText() || '{}');
+  const fields = uDoc.fields || {};
+  const role = fields.role && fields.role.stringValue ? String(fields.role.stringValue).toUpperCase() : '';
+  const blocked = Boolean(fields.blocked && fields.blocked.booleanValue === true);
+  if (role !== 'ADMIN' || blocked) {
+    throw new Error('Admin access required.');
+  }
+  return { email: email, uid: String(u.localId) };
+}
+
+// ==================== FIRESTORE REST HELPERS ====================
+function firestoreDocUrl(collection, docId) {
+  return `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collection}/${encodeURIComponent(docId)}`;
+}
+
+function firestoreGetDoc(accessToken, collection, docId) {
+  const resp = UrlFetchApp.fetch(firestoreDocUrl(collection, docId), {
+    method: 'get',
+    headers: { Authorization: 'Bearer ' + accessToken },
+    muteHttpExceptions: true
+  });
+  if (resp.getResponseCode() === 404) return null;
+  if (resp.getResponseCode() !== 200) return null;
+  return JSON.parse(resp.getContentText() || '{}');
+}
+
+function firestoreSetDoc(accessToken, collection, docId, fields) {
+  const resp = UrlFetchApp.fetch(firestoreDocUrl(collection, docId), {
+    method: 'patch',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + accessToken },
+    payload: JSON.stringify({ fields: fields }),
+    muteHttpExceptions: true
+  });
+  if (resp.getResponseCode() < 200 || resp.getResponseCode() >= 300) {
+    throw new Error(`Firestore write failed (${collection}/${docId}): HTTP ${resp.getResponseCode()}`);
+  }
+}
+
+function firestoreDeleteDoc(accessToken, collection, docId) {
+  UrlFetchApp.fetch(firestoreDocUrl(collection, docId), {
+    method: 'delete',
+    headers: { Authorization: 'Bearer ' + accessToken },
+    muteHttpExceptions: true
+  });
+}
+
+// ==================== PART 1: PLAIN-TEXT 6-DIGIT OTP ====================
 function findRecoveryEmailInFirestore(accessToken, emailLower) {
   const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents:runQuery`;
   const body = {
@@ -180,10 +272,6 @@ function updateUserPasswordByLocalId(accessToken, localId, newPassword) {
   }
 }
 
-function doGet() {
-  return jsonOut({ ok: true, service: 'KAMA Mobile APP Plain-Text OTP Mailer v4.0.0' });
-}
-
 function handleRequestOtp(email) {
   const cache = CacheService.getScriptCache();
   const coolKey = getCacheKey('cool', email);
@@ -195,7 +283,6 @@ function handleRequestOtp(email) {
   const accessToken = getGoogleAccessToken();
   const localId = lookupUserLocalIdByEmail(accessToken, email);
   if (!localId) {
-    // Do not leak whether an account exists
     return jsonOut({ ok: true, mode: 'otp', sentToRecovery: false });
   }
 
@@ -213,7 +300,6 @@ function handleRequestOtp(email) {
   };
   cache.put(getCacheKey('otp', email), JSON.stringify(record), OTP_TTL_SECONDS);
 
-  // Pure plain text, NO links, NO HTML, NO brand spoofing in display name
   MailApp.sendEmail({
     to: targetEmail,
     subject: 'Verification code',
@@ -228,7 +314,6 @@ function handleRequestOtp(email) {
     name: 'Ahmed Nasser'
   });
 
-  // Never expose recoveryEmail or code in HTTP response!
   return jsonOut({ ok: true, mode: 'otp', sentToRecovery: isRecovery });
 }
 
@@ -273,9 +358,7 @@ function handleVerifyOtp(email, code, newPassword) {
       return jsonOut({ ok: false, error: `Incorrect code. ${left} attempt(s) left.` });
     }
 
-    // Consume OTP immediately (single-use)
     cache.remove(otpKey);
-
     const accessToken = getGoogleAccessToken();
     const localId = lookupUserLocalIdByEmail(accessToken, email);
     if (!localId) {
@@ -288,13 +371,293 @@ function handleVerifyOtp(email, code, newPassword) {
   }
 }
 
+// ==================== PART 2: ONEDRIVE / SHAREPOINT / GDRIVE AUTO-SYNC ====================
+function isAllowedDbUrl(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!/^https:\/\//i.test(s)) return false;
+  const m = s.match(/^https:\/\/([^\/\?#:]+)/i);
+  if (!m) return false;
+  const host = m[1].toLowerCase();
+  return (
+    host === '1drv.ms' ||
+    host === 'onedrive.live.com' ||
+    host === 'api.onedrive.com' ||
+    host.endsWith('.sharepoint.com') ||
+    host === 'drive.google.com' ||
+    host === 'docs.google.com'
+  );
+}
+
+function appendDownloadParam(url) {
+  if (/[?&]download=1\b/i.test(url)) return url;
+  return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'download=1';
+}
+
+function buildCandidateDownloadUrls(shareUrl) {
+  const u = String(shareUrl || '').trim();
+  const candidates = [];
+
+  // Google Sheets -> export as XLSX
+  const gsMatch = u.match(/^https:\/\/docs\.google\.com\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/i);
+  if (gsMatch) {
+    candidates.push(`https://docs.google.com/spreadsheets/d/${gsMatch[1]}/export?format=xlsx`);
+    return candidates;
+  }
+
+  // Google Drive file link -> direct download
+  const gdMatch = u.match(/^https:\/\/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:.*&)?id=)([a-zA-Z0-9_-]+)/i);
+  if (gdMatch) {
+    candidates.push(`https://drive.google.com/uc?export=download&id=${gdMatch[1]}`);
+    return candidates;
+  }
+
+  // OneDrive Personal (1drv.ms / onedrive.live.com) -> official shares API + ?download=1 fallback
+  if (/^https:\/\/(1drv\.ms|onedrive\.live\.com)\//i.test(u)) {
+    const encoded = 'u!' + base64UrlNoPad(u);
+    candidates.push(`https://api.onedrive.com/v1.0/shares/${encoded}/root/content`);
+    candidates.push(appendDownloadParam(u));
+    return candidates;
+  }
+
+  // OneDrive for Business / SharePoint -> ?download=1
+  candidates.push(appendDownloadParam(u));
+  return candidates;
+}
+
+function isExcelMagicBytes(bytes) {
+  if (!bytes || bytes.length < 4) return false;
+  const b0 = bytes[0] & 0xff;
+  const b1 = bytes[1] & 0xff;
+  const b2 = bytes[2] & 0xff;
+  const b3 = bytes[3] & 0xff;
+  // .xlsx (ZIP): PK\x03\x04
+  if (b0 === 0x50 && b1 === 0x4b) return true;
+  // .xls (OLE2): D0 CF 11 E0
+  if (b0 === 0xd0 && b1 === 0xcf && b2 === 0x11 && b3 === 0xe0) return true;
+  return false;
+}
+
+function extractFilenameFromHeaders(headers, fallback) {
+  if (headers) {
+    const cd = headers['Content-Disposition'] || headers['content-disposition'] || '';
+    const m = String(cd).match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
+    if (m && m[1]) {
+      try { return decodeURIComponent(m[1]).slice(0, 120); } catch {}
+      return String(m[1]).slice(0, 120);
+    }
+  }
+  return fallback || 'OneDrive_DataBase.xlsx';
+}
+
+function fetchExcelFromShareUrl(shareUrl) {
+  if (!isAllowedDbUrl(shareUrl)) {
+    throw new Error('Unsupported URL. Use an https:// link from OneDrive, SharePoint, Google Drive, or Google Sheets.');
+  }
+  const candidates = buildCandidateDownloadUrls(shareUrl);
+  let lastInfo = '';
+
+  for (const url of candidates) {
+    const resp = UrlFetchApp.fetch(url, {
+      method: 'get',
+      followRedirects: true,
+      muteHttpExceptions: true,
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KamaSync/1.0)' }
+    });
+    const code = resp.getResponseCode();
+    if (code >= 200 && code < 300) {
+      const blob = resp.getBlob();
+      const bytes = blob.getBytes();
+      if (isExcelMagicBytes(bytes)) {
+        if (bytes.length > MAX_XLSX_BYTES) {
+          throw new Error(`Excel file is too large (${(bytes.length / 1048576).toFixed(2)} MB). Max allowed is 4 MB.`);
+        }
+        const headers = resp.getAllHeaders ? resp.getAllHeaders() : {};
+        const fileName = extractFilenameFromHeaders(headers, blob.getName() || 'OneDrive_DataBase.xlsx');
+        return { bytes: bytes, fileName: fileName };
+      }
+      lastInfo = `Received non-Excel content (likely a login page or preview HTML, HTTP ${code}).`;
+    } else {
+      lastInfo = `HTTP ${code}`;
+    }
+  }
+  throw new Error(
+    'Could not download the Excel file automatically (' + lastInfo + '). ' +
+    'Set sharing permission to "Anyone with the link can view". If your company Microsoft 365 IT policy blocks public links, use a personal OneDrive, Google Drive, or Google Sheets link instead.'
+  );
+}
+
+function syncOneDriveDb_(force, triggeredBy) {
+  const props = PropertiesService.getScriptProperties();
+  const shareUrl = String(props.getProperty('ONEDRIVE_DB_URL') || '').trim();
+  if (!shareUrl) {
+    return { ok: false, error: 'No OneDrive / Cloud Excel link saved yet.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  try {
+    const { bytes, fileName } = fetchExcelFromShareUrl(shareUrl);
+    const sha = sha256HexBytes(bytes);
+    const lastSha = String(props.getProperty('ONEDRIVE_LAST_SHA') || '');
+
+    if (!force && lastSha && safeEqual(sha, lastSha)) {
+      props.setProperty('ONEDRIVE_LAST_CHECK', nowIso);
+      props.setProperty('ONEDRIVE_LAST_ERR', '');
+      return {
+        ok: true,
+        updated: false,
+        sha256: sha,
+        fileName: fileName,
+        byteSize: bytes.length,
+        lastCheck: nowIso
+      };
+    }
+
+    const b64 = Utilities.base64Encode(bytes);
+    const chunks = [];
+    for (let i = 0; i < b64.length; i += RAW_CHUNK_CHARS) {
+      chunks.push(b64.slice(i, i + RAW_CHUNK_CHARS));
+    }
+
+    const accessToken = getGoogleAccessToken();
+    const oldMeta = firestoreGetDoc(accessToken, 'company_db', 'raw_meta');
+    const oldCount = (oldMeta && oldMeta.fields && oldMeta.fields.chunkCount && Number(oldMeta.fields.chunkCount.integerValue)) || 0;
+
+    for (let i = 0; i < chunks.length; i++) {
+      firestoreSetDoc(accessToken, 'company_db', 'raw_xlsx_' + i, {
+        data: { stringValue: chunks[i] }
+      });
+    }
+    for (let j = chunks.length; j < oldCount; j++) {
+      firestoreDeleteDoc(accessToken, 'company_db', 'raw_xlsx_' + j);
+    }
+
+    const version = Date.now();
+    firestoreSetDoc(accessToken, 'company_db', 'raw_meta', {
+      version: { integerValue: String(version) },
+      sha256: { stringValue: sha },
+      fileName: { stringValue: String(fileName || 'OneDrive_DataBase.xlsx') },
+      byteSize: { integerValue: String(bytes.length) },
+      chunkCount: { integerValue: String(chunks.length) },
+      source: { stringValue: 'onedrive' },
+      updatedAt: { stringValue: nowIso },
+      updatedBy: { stringValue: String(triggeredBy || 'auto-sync') }
+    });
+
+    props.setProperty('ONEDRIVE_LAST_SHA', sha);
+    props.setProperty('ONEDRIVE_LAST_SYNC', nowIso);
+    props.setProperty('ONEDRIVE_LAST_CHECK', nowIso);
+    props.setProperty('ONEDRIVE_LAST_FILE', fileName);
+    props.setProperty('ONEDRIVE_LAST_ERR', '');
+
+    return {
+      ok: true,
+      updated: true,
+      version: version,
+      sha256: sha,
+      fileName: fileName,
+      byteSize: bytes.length,
+      chunkCount: chunks.length,
+      updatedAt: nowIso
+    };
+  } catch (err) {
+    const msg = String(err && err.message ? err.message : err);
+    props.setProperty('ONEDRIVE_LAST_CHECK', nowIso);
+    props.setProperty('ONEDRIVE_LAST_ERR', msg.slice(0, 400));
+    return { ok: false, error: msg };
+  }
+}
+
+function getOneDriveStatusObj() {
+  const props = PropertiesService.getScriptProperties();
+  const url = String(props.getProperty('ONEDRIVE_DB_URL') || '');
+  const hasTrigger = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'scheduledOneDriveSync');
+  return {
+    ok: true,
+    configured: Boolean(url),
+    urlPreview: url ? (url.length > 60 ? url.slice(0, 60) + '…' : url) : '',
+    lastCheck: props.getProperty('ONEDRIVE_LAST_CHECK') || '',
+    lastSync: props.getProperty('ONEDRIVE_LAST_SYNC') || '',
+    lastFile: props.getProperty('ONEDRIVE_LAST_FILE') || '',
+    lastError: props.getProperty('ONEDRIVE_LAST_ERR') || '',
+    autoTriggerActive: hasTrigger
+  };
+}
+
+// Run this function manually via a Time-Driven Trigger (every 15 min) or setupAutoSyncTrigger()!
+function scheduledOneDriveSync() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try {
+    const res = syncOneDriveDb_(false, 'auto-trigger');
+    Logger.log('scheduledOneDriveSync: ' + JSON.stringify(res));
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Run ONCE from the Apps Script editor dropdown to enable automatic checking every 15 minutes!
+function setupAutoSyncTrigger() {
+  removeAutoSyncTrigger();
+  ScriptApp.newTrigger('scheduledOneDriveSync')
+    .timeBased()
+    .everyMinutes(15)
+    .create();
+  Logger.log('Auto-sync trigger created: runs every 15 minutes!');
+}
+
+function removeAutoSyncTrigger() {
+  const triggers = ScriptApp.getProjectTriggers();
+  for (const t of triggers) {
+    if (t.getHandlerFunction() === 'scheduledOneDriveSync') {
+      ScriptApp.deleteTrigger(t);
+    }
+  }
+}
+
+// ==================== HTTP ENTRY POINTS ====================
+function doGet() {
+  return jsonOut({ ok: true, service: 'KAMA Mobile APP OTP + OneDrive Auto-Sync v1.1.0' });
+}
+
 function doPost(e) {
   try {
     const rawBody = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     const body = JSON.parse(rawBody);
     const action = String(body.action || 'request_otp').trim();
-    const email = String(body.email || '').trim().toLowerCase();
 
+    // Admin-authenticated OneDrive sync endpoints
+    if (action === 'onedrive_status') {
+      verifyAdminIdToken(body.idToken);
+      return jsonOut(getOneDriveStatusObj());
+    }
+    if (action === 'onedrive_save_and_sync') {
+      const admin = verifyAdminIdToken(body.idToken);
+      const url = String(body.oneDriveUrl || '').trim();
+      if (!isAllowedDbUrl(url)) {
+        return jsonOut({ ok: false, error: 'Please paste a valid https:// link from OneDrive, SharePoint, Google Drive, or Google Sheets.' });
+      }
+      const props = PropertiesService.getScriptProperties();
+      props.setProperty('ONEDRIVE_DB_URL', url);
+      props.setProperty('ONEDRIVE_LAST_SHA', ''); // force first check of new URL
+      const res = syncOneDriveDb_(true, admin.email);
+      return jsonOut(res);
+    }
+    if (action === 'onedrive_sync_now') {
+      const admin = verifyAdminIdToken(body.idToken);
+      const res = syncOneDriveDb_(Boolean(body.force), admin.email);
+      return jsonOut(res);
+    }
+    if (action === 'onedrive_clear') {
+      verifyAdminIdToken(body.idToken);
+      const props = PropertiesService.getScriptProperties();
+      props.deleteProperty('ONEDRIVE_DB_URL');
+      props.deleteProperty('ONEDRIVE_LAST_SHA');
+      props.deleteProperty('ONEDRIVE_LAST_ERR');
+      return jsonOut({ ok: true, cleared: true });
+    }
+
+    // Password reset OTP endpoints
+    const email = String(body.email || '').trim().toLowerCase();
     const isAllowed = email === MAIN_ADMIN_EMAIL || /^[a-z0-9._%+-]+@kamamanufacturing\.com$/.test(email);
     if (!isAllowed) {
       return jsonOut({ ok: false, error: `Only @${ALLOWED_DOMAIN} emails are allowed.` });
@@ -308,8 +671,8 @@ function doPost(e) {
 
     return handleRequestOtp(email);
   } catch (err) {
-    console.error('[KAMA Reset Error]', err);
-    return jsonOut({ ok: false, error: 'Could not complete password reset right now.' });
+    console.error('[KAMA Backend Error]', err);
+    return jsonOut({ ok: false, error: String(err && err.message ? err.message : 'Request failed right now.') });
   }
 }
 
@@ -317,4 +680,10 @@ function testSetup() {
   const token = getGoogleAccessToken();
   Logger.log('OAuth2 Token OK! Length = ' + token.length);
   Logger.log('Remaining Gmail daily quota = ' + MailApp.getRemainingDailyQuota());
+  Logger.log('OneDrive status = ' + JSON.stringify(getOneDriveStatusObj()));
+}
+
+function testOneDriveSync() {
+  const res = syncOneDriveDb_(true, 'manual-test');
+  Logger.log(JSON.stringify(res, null, 2));
 }
