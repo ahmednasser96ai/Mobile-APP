@@ -1,0 +1,68 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+
+    function emailLower() {
+      return request.auth.token.email.lower();
+    }
+
+    function isMainAdmin() {
+      return isSignedIn() && emailLower() == 'ahmed9696nasser@gmail.com';
+    }
+
+    function isCompanyUser() {
+      return isSignedIn() && (
+        isMainAdmin() ||
+        emailLower().matches('^[^@]+@kamamanufacturing\\.com$')
+      );
+    }
+
+    function isAdmin() {
+      return isMainAdmin() || (
+        isCompanyUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.blocked == false
+      );
+    }
+
+    // Users collection: server-side enforcement of domain & role protection
+    match /users/{uid} {
+      allow read: if isAdmin() || (isCompanyUser() && request.auth.uid == uid);
+
+      allow create: if isCompanyUser()
+        && request.auth.uid == uid
+        && request.resource.data.email.lower() == emailLower()
+        && (isMainAdmin() || request.resource.data.role == 'USER')
+        && request.resource.data.blocked == false;
+
+      // Users can only update their own name/lastLoginAt; cannot unblock or promote themselves!
+      allow update: if isMainAdmin()
+        || (isAdmin() && resource.data.role != 'ADMIN' && request.resource.data.role == resource.data.role)
+        || (
+          isCompanyUser()
+          && request.auth.uid == uid
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.blocked == resource.data.blocked
+          && request.resource.data.approved == resource.data.approved
+        );
+
+      allow delete: if isMainAdmin();
+    }
+
+    // Password reset requests queue (used when Microsoft 365 blocks Firebase reset emails)
+    match /password_reset_requests/{reqId} {
+      allow create: if request.resource.data.keys().hasOnly(['email', 'status', 'note', 'createdAt'])
+        && request.resource.data.email is string
+        && request.resource.data.email.matches('^[^@\\s]+@kamamanufacturing\\.com$')
+        && request.resource.data.status == 'pending'
+        && request.resource.data.note is string
+        && request.resource.data.note.size() <= 200;
+
+      allow read, update, delete: if isAdmin();
+    }
+  }
+}

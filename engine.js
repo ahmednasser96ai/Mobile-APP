@@ -2108,7 +2108,7 @@ export function computeRowPricing(row) {
   return { unitPrice, qty, hasPrice, lineTotal };
 }
 
-export function computeOrderPricingTotals(rows) {
+export function computeOrderPricingTotals(rows, vatRate = 0.14) {
   let totalEgp = 0;
   let pricedCount = 0;
   for (const r of rows || []) {
@@ -2118,8 +2118,9 @@ export function computeOrderPricingTotals(rows) {
       pricedCount++;
     }
   }
-  const vatEgp = totalEgp * 0.14;
-  return { totalEgp, vatEgp, grandTotalEgp: totalEgp + vatEgp, pricedCount };
+  const safeRate = Number.isFinite(Number(vatRate)) && Number(vatRate) >= 0 ? Number(vatRate) : 0.14;
+  const vatEgp = totalEgp * safeRate;
+  return { totalEgp, vatEgp, grandTotalEgp: totalEgp + vatEgp, pricedCount, vatRate: safeRate };
 }
 
 export function estimateRowMetrics(row) {
@@ -2141,7 +2142,7 @@ export function estimateRowMetrics(row) {
     w1: row.W1,
     w2: row.W2 || row.W1,
     w3: row.W3 || row.W1,
-    h: isCov ? (row.H || 100) : (row.H || 100),
+    h: row.H || 100,
     th: row.TH || 1.5,
     L: row.L || 3000,
     R: row.R || 200,

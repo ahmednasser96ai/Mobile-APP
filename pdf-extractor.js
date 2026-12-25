@@ -276,17 +276,22 @@ function extractQuotationPageRows(rawItems, pageIsRtl) {
  * Runs Tesseract.js OCR with pre-processed canvas and returns:
  * { text, avgConfidence, lowConfLines: [{ text, confidence }] }
  */
-async function runOcrOnCanvas(rawCanvas, onStatus) {
+async function runOcrOnCanvas(rawCanvas, onStatus, sharedWorker = null) {
   const enhanced = preprocessCanvasForOcr(rawCanvas);
-  const Tesseract = await ensureTesseract();
-  const worker = await Tesseract.createWorker(['eng', 'ara'], 1, {
-    logger: m => {
-      if (typeof onStatus === 'function' && m && m.status) {
-        const pct = typeof m.progress === 'number' ? ` (${Math.round(m.progress * 100)}%)` : '';
-        onStatus(`OCR: ${m.status}${pct}`);
+  let worker = sharedWorker;
+  let ownsWorker = false;
+  if (!worker) {
+    const Tesseract = await ensureTesseract();
+    worker = await Tesseract.createWorker(['eng', 'ara'], 1, {
+      logger: m => {
+        if (typeof onStatus === 'function' && m && m.status) {
+          const pct = typeof m.progress === 'number' ? ` (${Math.round(m.progress * 100)}%)` : '';
+          onStatus(`OCR: ${m.status}${pct}`);
+        }
       }
-    }
-  });
+    });
+    ownsWorker = true;
+  }
   try {
     const { data } = await worker.recognize(enhanced);
     const text = String((data && data.text) || '').trim();
@@ -300,7 +305,9 @@ async function runOcrOnCanvas(rawCanvas, onStatus) {
       }));
     return { text, avgConfidence, lowConfLines };
   } finally {
-    try { await worker.terminate(); } catch {}
+    if (ownsWorker && worker) {
+      try { await worker.terminate(); } catch {}
+    }
   }
 }
 
@@ -324,28 +331,45 @@ async function ocrPdfPages(pdf, onProgress, pageNumbers = null) {
     ? pageNumbers
     : Array.from({ length: pdf.numPages }, (_, i) => i + 1);
 
-  for (let idx = 0; idx < targetPages.length; idx++) {
-    const p = targetPages[idx];
-    if (typeof onProgress === 'function') {
-      onProgress(`OCR page ${p} (${idx + 1}/${targetPages.length})...`);
+  let sharedWorker = null;
+  let lastProgressLabel = '';
+  try {
+    const Tesseract = await ensureTesseract();
+    sharedWorker = await Tesseract.createWorker(['eng', 'ara'], 1, {
+      logger: m => {
+        if (typeof onProgress === 'function' && m && m.status) {
+          const pct = typeof m.progress === 'number' ? ` (${Math.round(m.progress * 100)}%)` : '';
+          onProgress(`${lastProgressLabel}OCR: ${m.status}${pct}`);
+        }
+      }
+    });
+
+    for (let idx = 0; idx < targetPages.length; idx++) {
+      const p = targetPages[idx];
+      lastProgressLabel = `Page ${p}/${pdf.numPages} • `;
+      if (typeof onProgress === 'function') {
+        onProgress(`OCR page ${p} (${idx + 1}/${targetPages.length})...`);
+      }
+      try {
+        const page = await pdf.getPage(p);
+        const viewport = page.getViewport({ scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        const ctx = canvas.getContext('2d');
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        const res = await runOcrOnCanvas(canvas, null, sharedWorker);
+        if (res.text) texts.push(res.text);
+        if (typeof res.avgConfidence === 'number') confList.push(res.avgConfidence);
+        if (res.lowConfLines.length) lowConfLines.push(...res.lowConfLines);
+        if (!res.text) stillFailed.push(p);
+      } catch {
+        stillFailed.push(p);
+      }
     }
-    try {
-      const page = await pdf.getPage(p);
-      const viewport = page.getViewport({ scale });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.floor(viewport.width));
-      canvas.height = Math.max(1, Math.floor(viewport.height));
-      const ctx = canvas.getContext('2d');
-      await page.render({ canvasContext: ctx, viewport }).promise;
-      const res = await runOcrOnCanvas(canvas, status => {
-        if (typeof onProgress === 'function') onProgress(`Page ${p}/${pdf.numPages} • ${status}`);
-      });
-      if (res.text) texts.push(res.text);
-      if (typeof res.avgConfidence === 'number') confList.push(res.avgConfidence);
-      if (res.lowConfLines.length) lowConfLines.push(...res.lowConfLines);
-      if (!res.text) stillFailed.push(p);
-    } catch {
-      stillFailed.push(p);
+  } finally {
+    if (sharedWorker) {
+      try { await sharedWorker.terminate(); } catch {}
     }
   }
 
