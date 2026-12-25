@@ -12,7 +12,7 @@ service cloud.firestore {
     }
 
     function isMainAdmin() {
-      return isVerifiedAuth() && emailLower() == 'ahmed9696nasser@gmail.com';
+      return isVerifiedAuth() && emailLower() == 'ahmed.nasser96.ai@gmail.com';
     }
 
     function isCompanyUser() {

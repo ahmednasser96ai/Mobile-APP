@@ -5,9 +5,9 @@
 1. **إيميل استرداد شخصي (`Personal Recovery Email` مثل Gmail):**
    * اختياري وقت التسجيل (أو من زرار الحساب `👤` جوه البرنامج).
    * لو الموظف ضاف جيميل شخصي، رابط إعادة تعيين الباسورد بيوصل على **الجيميل بتاعه في ثانيتين** بعيداً عن حظر Microsoft 365 تماماً!
-2. **إرسال أوتوماتيك مجاني من `ahmed9696nasser@gmail.com` عبر Google Apps Script:**
+2. **إرسال أوتوماتيك مجاني من `ahmed.nasser96.ai@gmail.com` عبر Google Apps Script:**
    * مجاني 100% (100 إيميل يومياً)، **بدون كارت فيزا، بدون Blaze، بدون Node.js، بدون IT الشركة!**
-   * بيولّد رابط Reset الحقيقي من Firebase ويبعته مباشرة من `ahmed9696nasser@gmail.com`.
+   * بيولّد رابط Reset الحقيقي من Firebase ويبعته مباشرة من `ahmed.nasser96.ai@gmail.com`.
 
 ---
 
@@ -23,7 +23,7 @@
 ---
 
 ### الخطوة 2️⃣: اعمل السكربت المجاني على Google Apps Script
-1. افتح [script.google.com](https://script.google.com) بحساب **`ahmed9696nasser@gmail.com`**.
+1. افتح [script.google.com](https://script.google.com) بحساب **`ahmed.nasser96.ai@gmail.com`**.
 2. اضغط **`New project`** (مشروع جديد).
 3. امسح الكود اللي مكتوب في `Code.gs`، وانسخ جواه كامل ملف **`server_setup/apps-script-reset.gs`** ← اضغط حفظ (`Ctrl+S`).
 4. من القائمة على الشمال اضغط **`Project Settings`** (علامة الترس ⚙️).
@@ -39,7 +39,7 @@
    * لو طلع تحت `OAuth2 Token OK!` يبقى شغال 100%!
 3. فوق على اليمين اضغط **`Deploy`** ← **`New deployment`**:
    * اضغط علامة الترس جنب *Select type* ← اختار **`Web app`**.
-   * **Execute as:** اختار **`Me (ahmed9696nasser@gmail.com)`**.
+   * **Execute as:** اختار **`Me (ahmed.nasser96.ai@gmail.com)`**.
    * **Who has access:** اختار **`Anyone`**.
    * اضغط **`Deploy`**.
 4. هيظهرلك رابط **`Web app URL`** بيبدأ بـ `https://script.google.com/macros/s/.../exec` ← انسخه!
@@ -65,4 +65,4 @@ export const CUSTOM_RESET_WEBHOOK_URL = 'https://script.google.com/macros/s/....
 
 ## ملحوظة صريحة عن Microsoft 365
 * الموظف اللي ضاف **إيميل استرداد شخصي (Gmail)** هيوصله الرابط فوراً 100% ومفيش أي فلتر شركة هيوقفه.
-* الموظف اللي **مضفش** إيميل استرداد شخصي هيوصله الرابط على `@kamamanufacturing.com` لكن مبعوت من **`ahmed9696nasser@gmail.com`** (بتوقيع Gmail رسمي بدل `firebaseapp.com`). لو Microsoft 365 حجزه برضه عند موظف، يقدر يعلّمه `Not Junk` أو يضيف جيميل شخصي من زرار **`👤`** جوه التطبيق.
+* الموظف اللي **مضفش** إيميل استرداد شخصي هيوصله الرابط على `@kamamanufacturing.com` لكن مبعوت من **`ahmed.nasser96.ai@gmail.com`** (بتوقيع Gmail رسمي بدل `firebaseapp.com`). لو Microsoft 365 حجزه برضه عند موظف، يقدر يعلّمه `Not Junk` أو يضيف جيميل شخصي من زرار **`👤`** جوه التطبيق.

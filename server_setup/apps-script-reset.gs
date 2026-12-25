@@ -1,7 +1,7 @@
 // ============================================================================
 // KAMA Mobile APP v3.2.0 — FREE Password Reset Mailer (Google Apps Script)
 // ============================================================================
-// Runs 100% FREE under ahmed9696nasser@gmail.com:
+// Runs 100% FREE under ahmed.nasser96.ai@gmail.com:
 //   - NO Credit Card / NO Firebase Blaze Plan / NO IT / NO Node.js CLI
 //   - Sends the REAL Firebase password reset link via Gmail (MailApp)
 //   - If the user saved a personal Recovery Email (e.g. Gmail), sends it there
@@ -13,14 +13,14 @@
 //      Key:   FIREBASE_SERVICE_ACCOUNT
 //      Value: <entire downloaded JSON file>
 //   2. Deploy → New deployment → Web app
-//      Execute as: Me (ahmed9696nasser@gmail.com)
+//      Execute as: Me (ahmed.nasser96.ai@gmail.com)
 //      Who has access: Anyone
 //   3. Paste the Web App URL into CUSTOM_RESET_WEBHOOK_URL in firebase-auth.js
 // ============================================================================
 
 const PROJECT_ID = 'kama-mobile-app';
 const ALLOWED_DOMAIN = 'kamamanufacturing.com';
-const MAIN_ADMIN_EMAIL = 'ahmed9696nasser@gmail.com';
+const MAIN_ADMIN_EMAIL = 'ahmed.nasser96.ai@gmail.com';
 const CONTINUE_URL = 'https://ahmednasser96ai.github.io/Mobile-APP/';
 const COOLDOWN_SECONDS = 120;
 

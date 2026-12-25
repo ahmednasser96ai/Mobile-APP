@@ -1,7 +1,7 @@
 // ============================================================================
 // KAMA Mobile APP — Optional Firebase Cloud Function (v2)
 // Automatically sends real Gmail-signed Password Reset emails from
-// ahmed9696nasser@gmail.com (NEVER put your Gmail password in GitHub/HTML!).
+// ahmed.nasser96.ai@gmail.com (NEVER put your Gmail password in GitHub/HTML!).
 //
 // Dependencies (inside your Firebase functions/package.json):
 //   "firebase-admin": "^12.0.0",
@@ -19,7 +19,7 @@ const nodemailer = require('nodemailer');
 admin.initializeApp();
 
 const GMAIL_APP_PASSWORD = defineSecret('GMAIL_APP_PASSWORD');
-const SENDER_EMAIL = 'ahmed9696nasser@gmail.com';
+const SENDER_EMAIL = 'ahmed.nasser96.ai@gmail.com';
 const ALLOWED_DOMAIN = 'kamamanufacturing.com';
 const ALLOWED_ORIGINS = new Set([
   'https://ahmednasser96ai.github.io',
