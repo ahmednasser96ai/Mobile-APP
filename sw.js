@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kama-cad-mobile-v1-0-18';
+const CACHE_NAME = 'kama-cad-mobile-v1-0-19';
 
 const CRITICAL_ASSETS = [
   './',

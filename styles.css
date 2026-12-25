@@ -1,5 +1,5 @@
 /* ============================================================================
-   KAMA CAD & ERP MOBILE PRO v1.0.18 — Design System (Light & Dark Themes)
+   KAMA CAD & ERP MOBILE PRO v1.0.19 — Design System (Light & Dark Themes)
    ============================================================================ */
 :root {
   --navy: #0F172A;
@@ -1316,7 +1316,7 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
 }
 [data-theme="dark"] .q-chip.active { color: #7DD3FC; }
 
-/* ---------------- v1.0.18 Order Pricing & Qty * Unit Price = Line Total ---------------- */
+/* ---------------- v1.0.19 Order Pricing & Qty * Unit Price = Line Total ---------------- */
 .po-price-bar {
   margin-top: 7px;
   padding: 7px 9px;

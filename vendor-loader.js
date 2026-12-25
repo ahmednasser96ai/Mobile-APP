@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.18 — Lazy Vendor Script Loader
+// KAMA CAD & ERP MOBILE PRO v1.0.19 — Lazy Vendor Script Loader
 // ============================================================================
 
 const _inflight = new Map();

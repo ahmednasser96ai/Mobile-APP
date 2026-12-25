@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.18 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v1.0.19 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -23,7 +23,7 @@ import {
   setUserApprovedStatus,
   setUserBlockedStatus,
   formatFirebaseError,
-  ADMIN_EMAIL
+  isAdminEmail
 } from './firebase-auth.js';
 import {
   escHtml,
@@ -2556,7 +2556,7 @@ async function loadRegisteredUsers() {
       return;
     }
     listEl.innerHTML = users.map(u => {
-      const isAdm = String(u.email || '').toLowerCase() === ADMIN_EMAIL;
+      const isAdm = isAdminEmail(u.email);
       const isBlk = Boolean(u.blocked);
       const isApp = isAdm || Boolean(u.approved);
       const lastDt = u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '—';

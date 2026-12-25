@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.0.18 — Firebase Auth & Admin Approval User Registry
+// KAMA Mobile APP v1.0.19 — Firebase Auth & Admin Approval User Registry
 // ============================================================================
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {
@@ -22,7 +22,11 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 export const ALLOWED_DOMAIN = 'kamamanufacturing.com';
-export const ADMIN_EMAIL = 'anaser@kamamanufacturing.com';
+export const ADMIN_EMAILS = new Set([
+  'anasser@kamamanufacturing.com',
+  'anaser@kamamanufacturing.com',
+  'ahmed9696nasser@gmail.com'
+]);
 
 const firebaseConfig = {
   apiKey: 'AIzaSyBf2L-8OcuLB7vGeakNPTuZ7wCycxcDdVk',
@@ -41,13 +45,14 @@ export function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
 }
 
-export function isCompanyEmail(email) {
-  const e = normalizeEmail(email);
-  return e.endsWith('@' + ALLOWED_DOMAIN) && e.indexOf('@') > 0;
+export function isAdminEmail(email) {
+  return ADMIN_EMAILS.has(normalizeEmail(email));
 }
 
-export function isAdminEmail(email) {
-  return normalizeEmail(email) === ADMIN_EMAIL;
+export function isCompanyEmail(email) {
+  const e = normalizeEmail(email);
+  if (isAdminEmail(e)) return true;
+  return e.endsWith('@' + ALLOWED_DOMAIN) && e.indexOf('@') > 0;
 }
 
 export function formatFirebaseError(err) {
@@ -214,8 +219,8 @@ export async function fetchAllRegisteredUsers() {
   });
   // Sort: Pending first, then Admin, then most recent login
   list.sort((a, b) => {
-    const aPend = !a.approved && String(a.email || '').toLowerCase() !== ADMIN_EMAIL ? 0 : 1;
-    const bPend = !b.approved && String(b.email || '').toLowerCase() !== ADMIN_EMAIL ? 0 : 1;
+    const aPend = !a.approved && !isAdminEmail(a.email) ? 0 : 1;
+    const bPend = !b.approved && !isAdminEmail(b.email) ? 0 : 1;
     if (aPend !== bPend) return aPend - bPend;
     return String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || ''));
   });
