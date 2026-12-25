@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v3.3.0 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v4.0.0 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -21,6 +21,7 @@ import {
   updateUserRecoveryEmail,
   changeMyPassword,
   sendCompanyPasswordReset,
+  confirmPasswordResetOtp,
   submitPasswordResetRequest,
   fetchPasswordResetRequests,
   markResetRequestDone,
@@ -2770,9 +2771,20 @@ function applyAuthStateUi(state) {
 }
 
 function setupAuthGate() {
+  const showOtpPanel = on => {
+    $('authMainFields').hidden = Boolean(on);
+    $('authOtpPanel').hidden = !on;
+    if (on) {
+      $('authOtpCode').value = '';
+      $('authOtpNewPass').value = '';
+      setTimeout(() => $('authOtpCode').focus(), 40);
+    }
+  };
+
   const setAuthMode = mode => {
     _authMode = mode === 'up' ? 'up' : 'in';
     const isUp = _authMode === 'up';
+    showOtpPanel(false);
     $('btnAuthModeIn').classList.toggle('active', !isUp);
     $('btnAuthModeUp').classList.toggle('active', isUp);
     $('authNameWrap').hidden = !isUp;
@@ -2787,7 +2799,7 @@ function setupAuthGate() {
   $('btnAuthModeIn').addEventListener('click', () => setAuthMode('in'));
   $('btnAuthModeUp').addEventListener('click', () => setAuthMode('up'));
 
-  // 1) Email + Password Sign In or Create Account (with optional personal recovery email)
+  // 1) Email + Password Sign In or Create Account (required personal recovery email)
   const submitAuth = async () => {
     const email = $('authEmail').value.trim();
     const pass = $('authPass').value;
@@ -2833,32 +2845,82 @@ function setupAuthGate() {
     }
   });
 
-  // 3) Forgot Password (free Google Apps Script Gmail backend -> recoveryEmail or company email)
-  $('btnAuthForgot').addEventListener('click', async () => {
+  // 3) Forgot Password — v4.0.0 Plain-Text 6-Digit OTP via Apps Script (no links/HTML)
+  const requestResetCode = async triggerBtn => {
     const email = $('authEmail').value.trim();
     setAuthMsg('');
-    const btn = $('btnAuthForgot');
-    btn.disabled = true;
+    if (triggerBtn) triggerBtn.disabled = true;
     try {
       const res = await sendCompanyPasswordReset(email);
-      if (res && res.via === 'gmail_backend') {
+      if (res && res.via === 'gmail_backend' && res.mode === 'otp') {
+        showOtpPanel(true);
+        if (res.sentToRecovery) {
+          setAuthMsg('6-digit code sent to your personal recovery email ✓ Enter it below with your new password.', true);
+          $('authResetHelp').hidden = true;
+        } else {
+          setAuthMsg(`6-digit code sent from ${MAIN_ADMIN_EMAIL} ✓ Check Inbox & Junk/Quarantine, then enter it below.`, true);
+          $('authResetHelp').hidden = false;
+        }
+      } else if (res && res.via === 'gmail_backend') {
         if (res.sentToRecovery) {
           setAuthMsg(`Reset link sent from ${MAIN_ADMIN_EMAIL} to your personal recovery email ✓ Check your Inbox & Spam folder.`, true);
           $('authResetHelp').hidden = true;
         } else {
-          setAuthMsg(`Reset link sent from ${MAIN_ADMIN_EMAIL} ✓ Check Inbox & Junk/Quarantine. Tip: after signing in, tap 👤 to add a personal Gmail recovery email so resets are never blocked.`, true);
+          setAuthMsg(`Reset link sent from ${MAIN_ADMIN_EMAIL} ✓ Check Inbox & Junk/Quarantine.`, true);
           $('authResetHelp').hidden = false;
         }
       } else {
-        setAuthMsg('Reset request sent via Firebase. Check Inbox & Junk/Quarantine — if Microsoft 365 blocks it, use the options below or ask Admin to connect the free Gmail reset script.', true);
+        setAuthMsg('Reset request sent via Firebase. Check Inbox & Junk/Quarantine.', true);
         $('authResetHelp').hidden = false;
       }
     } catch (err) {
       setAuthMsg(formatFirebaseError(err), false);
       if (email) $('authResetHelp').hidden = false;
     } finally {
+      if (triggerBtn) triggerBtn.disabled = false;
+    }
+  };
+
+  $('btnAuthForgot').addEventListener('click', () => requestResetCode($('btnAuthForgot')));
+  $('btnOtpResend').addEventListener('click', () => requestResetCode($('btnOtpResend')));
+  $('btnOtpCancel').addEventListener('click', () => setAuthMode('in'));
+
+  $('authOtpCode').addEventListener('input', e => {
+    e.target.value = String(e.target.value || '').replace(/\D/g, '').slice(0, 6);
+  });
+
+  const submitVerifyOtp = async () => {
+    const email = $('authEmail').value.trim();
+    const code = $('authOtpCode').value.trim();
+    const newPass = $('authOtpNewPass').value;
+    const btn = $('btnVerifyOtp');
+    setAuthMsg('');
+    btn.disabled = true;
+    try {
+      await confirmPasswordResetOtp(email, code, newPass);
+      showOtpPanel(false);
+      $('authResetHelp').hidden = true;
+      $('authPass').value = newPass;
+      try {
+        await signInCompanyUser(email, newPass);
+      } catch {
+        setAuthMsg('Password updated ✓ Tap Sign In to continue.', true);
+      }
+    } catch (err) {
+      setAuthMsg(formatFirebaseError(err), false);
+    } finally {
       btn.disabled = false;
     }
+  };
+
+  $('btnVerifyOtp').addEventListener('click', submitVerifyOtp);
+  ['authOtpCode', 'authOtpNewPass'].forEach(id => {
+    $(id).addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitVerifyOtp();
+      }
+    });
   });
 
   $('btnAuthNotifyAdmin').addEventListener('click', async () => {
@@ -2985,10 +3047,11 @@ function setupAuthGate() {
       await loadRegisteredUsers();
       if (sendNow) {
         const res = await sendCompanyPasswordReset(target.email);
+        const kind = res && res.mode === 'otp' ? 'reset code' : 'reset link';
         if (res && res.via === 'gmail_backend' && res.sentToRecovery) {
-          setAuthMsg(`Saved (${saved}) and sent reset link to ${saved} ✓`, true, 'recMsg');
+          setAuthMsg(`Saved (${saved}) and sent ${kind} to ${saved} ✓`, true, 'recMsg');
         } else {
-          setAuthMsg(`Saved (${saved}) and triggered reset email for ${target.email} ✓`, true, 'recMsg');
+          setAuthMsg(`Saved (${saved}) and triggered ${kind} for ${target.email} ✓`, true, 'recMsg');
         }
         showToast(`Recovery email saved & reset sent ✓`);
       } else {

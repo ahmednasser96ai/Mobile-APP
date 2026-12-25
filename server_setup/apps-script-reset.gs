@@ -1,28 +1,27 @@
 // ============================================================================
-// KAMA Mobile APP v3.2.0 — FREE Password Reset Mailer (Google Apps Script)
+// KAMA Mobile APP v4.0.0 — FREE Plain-Text 6-Digit OTP Reset Mailer (Apps Script)
 // ============================================================================
 // Runs 100% FREE under ahmed.nasser96.ai@gmail.com:
 //   - NO Credit Card / NO Firebase Blaze Plan / NO IT / NO Node.js CLI
-//   - Sends the REAL Firebase password reset link via Gmail (MailApp)
-//   - If the user saved a personal Recovery Email (e.g. Gmail), sends it there
-//     so Microsoft 365 filtering is bypassed 100%!
+//   - Sends a PURE PLAIN-TEXT 6-digit verification code (NO links, NO HTML,
+//     NO brand spoofing in sender name) so Microsoft 365 anti-phishing / Safe Links
+//     filters are far less likely to quarantine it!
+//   - If the user has a personal Recovery Email (e.g. Gmail), sends it there
+//     for 100% guaranteed delivery.
+//   - Verifies the code server-side (salted SHA-256 hash, 10-min TTL, max 5
+//     attempts, LockService anti-race) and updates the password via Firebase
+//     Identity Toolkit REST API (accounts:lookup + accounts:update).
 //
-// SETUP:
-//   1. Store your Firebase Service Account JSON inside:
-//      Apps Script → Project Settings → Script Properties
-//      Key:   FIREBASE_SERVICE_ACCOUNT
-//      Value: <entire downloaded JSON file>
-//   2. Deploy → New deployment → Web app
-//      Execute as: Me (ahmed.nasser96.ai@gmail.com)
-//      Who has access: Anyone
-//   3. Paste the Web App URL into CUSTOM_RESET_WEBHOOK_URL in firebase-auth.js
+// SETUP (updating an existing deployment keeps the EXACT SAME /exec URL!):
+//   Deploy -> Manage deployments -> Edit (pencil) -> Version: New version -> Deploy
 // ============================================================================
 
 const PROJECT_ID = 'kama-mobile-app';
 const ALLOWED_DOMAIN = 'kamamanufacturing.com';
 const MAIN_ADMIN_EMAIL = 'ahmed.nasser96.ai@gmail.com';
-const CONTINUE_URL = 'https://ahmednasser96ai.github.io/Mobile-APP/';
 const COOLDOWN_SECONDS = 120;
+const OTP_TTL_SECONDS = 600;
+const OTP_MAX_ATTEMPTS = 5;
 
 function jsonOut(obj) {
   return ContentService
@@ -35,6 +34,31 @@ function base64UrlNoPad(input) {
     ? Utilities.base64EncodeWebSafe(input, Utilities.Charset.UTF_8)
     : Utilities.base64EncodeWebSafe(input);
   return raw.replace(/=+$/, '');
+}
+
+function sha256Hex(str) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(str), Utilities.Charset.UTF_8);
+  return bytes.map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join('');
+}
+
+function safeEqual(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  if (sa.length !== sb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sa.length; i++) diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  return diff === 0;
+}
+
+function generateSixDigitCode(emailLower) {
+  const seed = Utilities.getUuid() + ':' + Date.now() + ':' + emailLower + ':' + Math.random();
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, seed, Utilities.Charset.UTF_8);
+  const n = (((digest[0] & 0xff) << 24) | ((digest[1] & 0xff) << 16) | ((digest[2] & 0xff) << 8) | (digest[3] & 0xff)) >>> 0;
+  return String(100000 + (n % 900000));
+}
+
+function getCacheKey(prefix, emailLower) {
+  return prefix + '_' + sha256Hex(emailLower).slice(0, 32);
 }
 
 function getServiceAccount() {
@@ -113,47 +137,162 @@ function findRecoveryEmailInFirestore(accessToken, emailLower) {
     const rec = row && row.document && row.document.fields && row.document.fields.recoveryEmail;
     if (rec && rec.stringValue) {
       const clean = String(rec.stringValue).trim().toLowerCase();
-      if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean)) return clean;
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean) && !clean.endsWith('@' + ALLOWED_DOMAIN)) {
+        return clean;
+      }
     }
   }
   return '';
 }
 
-function generateFirebaseResetLink(accessToken, emailLower) {
-  const url = `https://identitytoolkit.googleapis.com/v1/projects/${PROJECT_ID}/accounts:sendOobCode`;
-  const payload = {
-    requestType: 'PASSWORD_RESET',
-    email: emailLower,
-    returnOobLink: true,
-    continueUrl: CONTINUE_URL
-  };
+function lookupUserLocalIdByEmail(accessToken, emailLower) {
+  const url = `https://identitytoolkit.googleapis.com/v1/projects/${PROJECT_ID}/accounts:lookup`;
   const resp = UrlFetchApp.fetch(url, {
     method: 'post',
     contentType: 'application/json',
     headers: { Authorization: 'Bearer ' + accessToken },
-    payload: JSON.stringify(payload),
+    payload: JSON.stringify({ email: [emailLower] }),
     muteHttpExceptions: true
   });
-  const code = resp.getResponseCode();
-  const data = JSON.parse(resp.getContentText() || '{}');
-  if (code !== 200) {
-    const msg = (data.error && data.error.message) ? String(data.error.message) : '';
-    if (msg.includes('EMAIL_NOT_FOUND') || msg.includes('USER_NOT_FOUND')) {
-      return '';
-    }
-    throw new Error('Firebase reset link error: ' + (msg || resp.getContentText()));
+  if (resp.getResponseCode() !== 200) {
+    throw new Error('Account lookup error: HTTP ' + resp.getResponseCode());
   }
-  return data.oobLink || '';
+  const data = JSON.parse(resp.getContentText() || '{}');
+  if (Array.isArray(data.users) && data.users.length > 0 && data.users[0].localId) {
+    return String(data.users[0].localId);
+  }
+  return '';
+}
+
+function updateUserPasswordByLocalId(accessToken, localId, newPassword) {
+  const url = `https://identitytoolkit.googleapis.com/v1/projects/${PROJECT_ID}/accounts:update`;
+  const resp = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: { Authorization: 'Bearer ' + accessToken },
+    payload: JSON.stringify({ localId: localId, password: newPassword }),
+    muteHttpExceptions: true
+  });
+  if (resp.getResponseCode() !== 200) {
+    const data = JSON.parse(resp.getContentText() || '{}');
+    const msg = (data.error && data.error.message) ? String(data.error.message) : ('HTTP ' + resp.getResponseCode());
+    throw new Error('Password update error: ' + msg);
+  }
 }
 
 function doGet() {
-  return jsonOut({ ok: true, service: 'KAMA Mobile APP Free Reset Mailer v3.2.0' });
+  return jsonOut({ ok: true, service: 'KAMA Mobile APP Plain-Text OTP Mailer v4.0.0' });
+}
+
+function handleRequestOtp(email) {
+  const cache = CacheService.getScriptCache();
+  const coolKey = getCacheKey('cool', email);
+  if (cache.get(coolKey)) {
+    return jsonOut({ ok: false, error: 'Please wait 2 minutes before requesting another code.' });
+  }
+  cache.put(coolKey, '1', COOLDOWN_SECONDS);
+
+  const accessToken = getGoogleAccessToken();
+  const localId = lookupUserLocalIdByEmail(accessToken, email);
+  if (!localId) {
+    // Do not leak whether an account exists
+    return jsonOut({ ok: true, mode: 'otp', sentToRecovery: false });
+  }
+
+  const recoveryEmail = findRecoveryEmailInFirestore(accessToken, email);
+  const targetEmail = recoveryEmail || email;
+  const isRecovery = Boolean(recoveryEmail && recoveryEmail !== email);
+
+  const code = generateSixDigitCode(email);
+  const salt = Utilities.getUuid();
+  const record = {
+    salt: salt,
+    hash: sha256Hex(salt + ':' + code),
+    attempts: 0,
+    exp: Date.now() + (OTP_TTL_SECONDS * 1000)
+  };
+  cache.put(getCacheKey('otp', email), JSON.stringify(record), OTP_TTL_SECONDS);
+
+  // Pure plain text, NO links, NO HTML, NO brand spoofing in display name
+  MailApp.sendEmail({
+    to: targetEmail,
+    subject: 'Verification code',
+    body: [
+      'Hi,',
+      '',
+      'Your verification code is: ' + code,
+      '',
+      'This code expires in 10 minutes.',
+      'If you did not ask for this, ignore this message.'
+    ].join('\n'),
+    name: 'Ahmed Nasser'
+  });
+
+  // Never expose recoveryEmail or code in HTTP response!
+  return jsonOut({ ok: true, mode: 'otp', sentToRecovery: isRecovery });
+}
+
+function handleVerifyOtp(email, code, newPassword) {
+  if (!/^\d{6}$/.test(code)) {
+    return jsonOut({ ok: false, error: 'Enter the 6-digit verification code.' });
+  }
+  if (!newPassword || newPassword.length < 6) {
+    return jsonOut({ ok: false, error: 'New password must be at least 6 characters.' });
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(5000);
+  try {
+    const cache = CacheService.getScriptCache();
+    const otpKey = getCacheKey('otp', email);
+    const raw = cache.get(otpKey);
+    if (!raw) {
+      return jsonOut({ ok: false, error: 'Code expired or not found. Please request a new code.' });
+    }
+    const record = JSON.parse(raw);
+    if (!record || Date.now() > Number(record.exp || 0)) {
+      cache.remove(otpKey);
+      return jsonOut({ ok: false, error: 'Code expired. Please request a new code.' });
+    }
+    if (Number(record.attempts || 0) >= OTP_MAX_ATTEMPTS) {
+      cache.remove(otpKey);
+      return jsonOut({ ok: false, error: 'Too many wrong attempts. Please request a new code.' });
+    }
+
+    const expectedHash = String(record.hash || '');
+    const actualHash = sha256Hex(String(record.salt || '') + ':' + code);
+    if (!safeEqual(actualHash, expectedHash)) {
+      record.attempts = Number(record.attempts || 0) + 1;
+      if (record.attempts >= OTP_MAX_ATTEMPTS) {
+        cache.remove(otpKey);
+        return jsonOut({ ok: false, error: 'Too many wrong attempts. Please request a new code.' });
+      }
+      const remSec = Math.max(30, Math.floor((record.exp - Date.now()) / 1000));
+      cache.put(otpKey, JSON.stringify(record), remSec);
+      const left = OTP_MAX_ATTEMPTS - record.attempts;
+      return jsonOut({ ok: false, error: `Incorrect code. ${left} attempt(s) left.` });
+    }
+
+    // Consume OTP immediately (single-use)
+    cache.remove(otpKey);
+
+    const accessToken = getGoogleAccessToken();
+    const localId = lookupUserLocalIdByEmail(accessToken, email);
+    if (!localId) {
+      return jsonOut({ ok: false, error: 'Account not found.' });
+    }
+    updateUserPasswordByLocalId(accessToken, localId, newPassword);
+    return jsonOut({ ok: true, mode: 'otp_verified' });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function doPost(e) {
   try {
     const rawBody = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     const body = JSON.parse(rawBody);
+    const action = String(body.action || 'request_otp').trim();
     const email = String(body.email || '').trim().toLowerCase();
 
     const isAllowed = email === MAIN_ADMIN_EMAIL || /^[a-z0-9._%+-]+@kamamanufacturing\.com$/.test(email);
@@ -161,77 +300,19 @@ function doPost(e) {
       return jsonOut({ ok: false, error: `Only @${ALLOWED_DOMAIN} emails are allowed.` });
     }
 
-    // Per-email cooldown prevents spamming Gmail daily quota (100/day free)
-    const cache = CacheService.getScriptCache();
-    const coolKey = 'cool_' + Utilities.base64EncodeWebSafe(email).slice(0, 40);
-    if (cache.get(coolKey)) {
-      return jsonOut({ ok: false, error: 'Please wait 2 minutes before requesting another reset email.' });
-    }
-    cache.put(coolKey, '1', COOLDOWN_SECONDS);
-
-    const accessToken = getGoogleAccessToken();
-    const resetLink = generateFirebaseResetLink(accessToken, email);
-    if (!resetLink) {
-      // Do not leak whether an email exists
-      return jsonOut({ ok: true, sentToRecovery: false });
+    if (action === 'verify_otp') {
+      const code = String(body.code || '').trim();
+      const newPassword = String(body.newPassword || '');
+      return handleVerifyOtp(email, code, newPassword);
     }
 
-    const recoveryEmail = findRecoveryEmailInFirestore(accessToken, email);
-    const targetEmail = recoveryEmail || email;
-    const isRecovery = Boolean(recoveryEmail && recoveryEmail !== email);
-
-    const subject = 'KAMA Mobile APP - Reset Your Password';
-    const plainBody = [
-      'Hello,',
-      '',
-      'We received a request to reset the password for your KAMA Mobile APP account:',
-      email,
-      '',
-      'Open this link to choose a new password:',
-      resetLink,
-      '',
-      'If you did not request this, you can safely ignore this email.',
-      '',
-      'Regards,',
-      'KAMA Manufacturing Admin'
-    ].join('\n');
-
-    const htmlBody = `
-      <div style="font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:0 auto;padding:20px;border:1px solid #e2e8f0;border-radius:12px;">
-        <h2 style="margin:0 0 10px;color:#0f172a;">KAMA Mobile APP — Reset Password</h2>
-        <p style="color:#334155;font-size:14px;line-height:1.5;">
-          We received a request to reset the password for <b>${email}</b>.
-        </p>
-        <p style="margin:18px 0;">
-          <a href="${resetLink}" style="display:inline-block;background:#0284c7;color:#ffffff;text-decoration:none;font-weight:700;padding:11px 18px;border-radius:8px;">
-            Reset Password
-          </a>
-        </p>
-        <p style="color:#64748b;font-size:12px;line-height:1.5;">
-          If the button does not work, copy this link into your browser:<br>
-          <span style="word-break:break-all;">${resetLink}</span>
-        </p>
-        <p style="color:#94a3b8;font-size:11px;">If you did not request this change, ignore this email.</p>
-      </div>
-    `;
-
-    MailApp.sendEmail({
-      to: targetEmail,
-      subject: subject,
-      body: plainBody,
-      htmlBody: htmlBody,
-      name: 'KAMA Mobile APP Admin'
-    });
-
-    // Never expose recoveryEmail or resetLink in HTTP response!
-    return jsonOut({ ok: true, sentToRecovery: isRecovery });
+    return handleRequestOtp(email);
   } catch (err) {
     console.error('[KAMA Reset Error]', err);
-    return jsonOut({ ok: false, error: 'Could not send reset email right now.' });
+    return jsonOut({ ok: false, error: 'Could not complete password reset right now.' });
   }
 }
 
-// Run this once manually inside Apps Script Editor to verify your Service Account & Gmail auth
 function testSetup() {
   const token = getGoogleAccessToken();
   Logger.log('OAuth2 Token OK! Length = ' + token.length);
