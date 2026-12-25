@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v5.0.0 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v5.1.0 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -36,6 +36,10 @@ import {
   fetchCloudOrders,
   saveCloudPrefs,
   fetchCloudPrefs,
+  saveCloudTemplates,
+  fetchCloudTemplates,
+  logAdminAction,
+  fetchAdminAuditLogs,
   fetchCompanyDatabaseMeta,
   publishCompanyDatabase,
   downloadCompanyDatabase,
@@ -43,7 +47,7 @@ import {
   isMainAdminEmail,
   MAIN_ADMIN_EMAIL
 } from './firebase-auth.js';
-import { applyLanguage, getLang, t } from './i18n.js';
+import { applyLanguage, getLang, t, tStatus } from './i18n.js';
 import {
   escHtml,
   parseNum,
@@ -71,6 +75,9 @@ import {
   estimateRowMetrics,
   estimateOrderTotals,
   estimateOrderAccessories,
+  estimateOrderPacking,
+  buildPackingSummaryText,
+  computeUsageStats,
   buildWhatsAppSummary,
   buildMissingSapSummary,
   generateSecurePassword,
@@ -89,6 +96,12 @@ import {
   updateOrderHistoryMeta,
   deleteOrderFromHistory,
   replaceOrderHistory,
+  getOrderTemplates,
+  saveOrderTemplate,
+  deleteOrderTemplate,
+  replaceOrderTemplates,
+  getLocalAdminLogs,
+  appendLocalAdminLog,
   getGlobalLang,
   setGlobalLang,
   loadPrefs,
@@ -482,12 +495,14 @@ function renderOrderTotalsBar() {
   if (!rows || rows.length === 0) {
     totBar.hidden = true;
     renderBomCard();
+    renderPackingCard();
     return;
   }
   const tot = estimateOrderTotals(rows);
   if (tot.calcCount === 0) {
     totBar.hidden = true;
     renderBomCard();
+    renderPackingCard();
     return;
   }
   const wtDisplay = tot.totalWtKg >= 1000
@@ -515,12 +530,37 @@ function renderBomCard() {
     return;
   }
   det.hidden = false;
-  if (pill) pill.textContent = `${bom.splicePlates} plates • ${bom.boltsSets} bolts`;
+  const isAr = getLang() === 'ar';
+  if (pill) pill.textContent = isAr ? `${bom.splicePlates} وصلة • ${bom.boltsSets} مسمار` : `${bom.splicePlates} plates • ${bom.boltsSets} bolts`;
   grid.innerHTML = `
-    <div class="bom-tile"><div class="k">Splice Plates</div><div class="v">${bom.splicePlates}</div></div>
-    <div class="bom-tile"><div class="k">Bolts &amp; Nuts</div><div class="v">${bom.boltsSets}</div></div>
-    <div class="bom-tile"><div class="k">Supports (~1.5m)</div><div class="v">${bom.supportBrackets}</div></div>
-    <div class="bom-tile"><div class="k">Cover Clamps</div><div class="v">${bom.coverClamps}</div></div>
+    <div class="bom-tile"><div class="k">${isAr ? 'وصلات ربط' : 'Splice Plates'}</div><div class="v">${bom.splicePlates}</div></div>
+    <div class="bom-tile"><div class="k">${isAr ? 'مسامير وصواميل' : 'Bolts &amp; Nuts'}</div><div class="v">${bom.boltsSets}</div></div>
+    <div class="bom-tile"><div class="k">${isAr ? 'حوامل (~1.5م)' : 'Supports (~1.5m)'}</div><div class="v">${bom.supportBrackets}</div></div>
+    <div class="bom-tile"><div class="k">${isAr ? 'كلبسات غطاء' : 'Cover Clamps'}</div><div class="v">${bom.coverClamps}</div></div>
+  `;
+  renderPackingCard();
+}
+
+function renderPackingCard() {
+  const det = $('poPackingDetails');
+  const grid = $('packingGrid');
+  const pill = $('lblPackingSummary');
+  if (!det || !grid) return;
+  const p = estimateOrderPacking(STATE.poRows);
+  if (!p.hasItems) {
+    det.hidden = true;
+    return;
+  }
+  det.hidden = false;
+  const isAr = getLang() === 'ar';
+  if (pill) pill.textContent = `${p.totalWtKg.toFixed(1)} kg (${p.totalTons.toFixed(2)} t)`;
+  grid.innerHTML = `
+    <div class="bom-tile"><div class="k">${isAr ? 'وزن الجسم' : 'Body Weight'}</div><div class="v">${p.bodyWtKg.toFixed(1)}<span style="font-size:10px;"> kg</span></div></div>
+    <div class="bom-tile"><div class="k">${isAr ? 'وزن الغطاء (تقريبي)' : 'Cover Wt (est.)'}</div><div class="v">${p.coverWtKg.toFixed(1)}<span style="font-size:10px;"> kg</span></div></div>
+    <div class="bom-tile"><div class="k">${isAr ? 'الإجمالي بالطن' : 'Total Weight'}</div><div class="v">${p.totalTons.toFixed(2)}<span style="font-size:10px;"> t</span></div></div>
+    <div class="bom-tile"><div class="k">${isAr ? 'حزم مستقيمة' : 'Straight Bundles'}</div><div class="v">${p.straightBundles}</div></div>
+    <div class="bom-tile"><div class="k">${isAr ? 'صناديق تركيبات' : 'Fitting Boxes'}</div><div class="v">${p.fittingBoxes}</div></div>
+    <div class="bom-tile"><div class="k">${isAr ? 'بالتات / أحزمة' : 'Pallets / Straps'}</div><div class="v">${p.estPallets}/${p.estStraps}</div></div>
   `;
 }
 
@@ -546,7 +586,7 @@ function syncPoDataChanged(resetLimit = false) {
   $('lblPoSource').title = STATE.poSourceName || '';
 
   const hasRows = rows.length > 0;
-  ['btnOpenExport', 'btnExpXlsx', 'btnExpMissingSap', 'btnExpCsv', 'btnShareWa', 'btnPrintPo'].forEach(id => {
+  ['btnOpenExport', 'btnExpXlsx', 'btnExpSubmittal', 'btnExpMissingSap', 'btnExpCsv', 'btnShareWa', 'btnPrintPo'].forEach(id => {
     if ($(id)) $(id).disabled = !hasRows;
   });
   $('poBulkBar').hidden = !hasRows;
@@ -675,7 +715,7 @@ function renderPoListOnly() {
         <div class="po-left">
           <input type="checkbox" class="po-chk" data-action="toggle-sel" data-idx="${idx}" aria-label="Select item ${r.LineNo}" ${r.Selected ? 'checked' : ''} ${isBlk ? 'disabled' : ''}>
           <span class="sn-pill">#${r.LineNo}${r.PoSn ? ' (SN ' + escHtml(r.PoSn) + ')' : ''}</span>
-          <span class="st-badge ${getStatusBadgeClass(r.Status)}">${escHtml(statusLabel(r.Status))}</span>
+          <span class="st-badge ${getStatusBadgeClass(r.Status)}">${escHtml(tStatus(r.Status, statusLabel(r.Status)))}</span>
         </div>
         <div class="po-card-actions no-print">
           ${r.W1 > 0 && r.CadType !== 'HARDWARE' ? `<button type="button" class="btn btn-xs" data-action="open-po-db" data-idx="${idx}" title="Search closest match in Database">🔍</button>` : ''}
@@ -1225,6 +1265,235 @@ async function autoArchiveCurrentOrder() {
   }
 }
 
+// ---------------- Technical Submittal Sheet (Printable PDF, Zero Pricing) ----------------
+function printTechnicalSubmittal() {
+  const area = $('printSubmittalArea');
+  if (!area || STATE.poRows.length === 0) return;
+  const p = estimateOrderPacking(STATE.poRows);
+  const dt = new Date().toLocaleDateString('en-GB');
+  const title = STATE.poSourceName || 'KAMA_Cable_Tray_Submittal';
+  const rowsHtml = STATE.poRows.map((r, i) => {
+    const m = estimateRowMetrics(r);
+    const dims = [
+      `W${fmtNum(r.W1)}${r.W2 > 0 ? '-' + fmtNum(r.W2) : ''}`,
+      r.H > 0 ? `H${fmtNum(r.H)}` : '',
+      r.TH > 0 ? `TH${fmtNum(r.TH)}` : '',
+      r.R > 0 ? `R${fmtNum(r.R)}` : '',
+      r.L > 0 ? `L${fmtNum(r.L)}` : ''
+    ].filter(Boolean).join(' ');
+    const sap = [r.SapMain, r.SapCover ? `Cov:${r.SapCover}` : ''].filter(Boolean).join(' + ') || '—';
+    return `<tr>
+      <td>${escHtml(r.PoSn || (i + 1))}</td>
+      <td>${escHtml(r.CadType || '—')} (${escHtml(r.LineType || 'TRAY')})</td>
+      <td>${escHtml(dims)}</td>
+      <td>${escHtml(formatFinishDisplay(r.Finish))}</td>
+      <td>${r.WithCover ? `Yes (${fmtNum(r.CoverTH)}mm)` : 'No'}</td>
+      <td>${escHtml(r.QtyText || '1')}</td>
+      <td>${m ? m.totalWtKg.toFixed(1) : '—'}</td>
+      <td style="font-family:monospace;">${escHtml(sap)}</td>
+    </tr>`;
+  }).join('');
+
+  area.innerHTML = `<div class="submittal-doc">
+    <div class="submittal-hdr">
+      <div class="submittal-brand">
+        <img src="./logo.png" alt="KAMA" width="44" height="44" style="border-radius:6px;">
+        <div>
+          <div style="font-size:18px; font-weight:900;">KAMA Manufacturing — Construction Sector</div>
+          <div style="font-size:12px; color:#475569;">Technical Submittal &amp; Specification Sheet (No Commercial Pricing)</div>
+        </div>
+      </div>
+      <div style="text-align:right; font-size:11px; color:#334155;">
+        <div><b>Date:</b> ${escHtml(dt)}</div>
+        <div><b>App:</b> v${escHtml(APP_VERSION)}</div>
+      </div>
+    </div>
+    <div class="submittal-meta">
+      <div><b>Project / Reference:</b> ${escHtml(title)}</div>
+      <div><b>Total Line Items:</b> ${STATE.poRows.length} (${p.totalPcs} pcs approx.)</div>
+      <div><b>Est. Body Weight:</b> ${p.bodyWtKg.toFixed(1)} kg</div>
+      <div><b>Est. Cover Weight:</b> ${p.coverWtKg.toFixed(1)} kg</div>
+      <div><b>Est. Total Weight:</b> ${p.totalWtKg.toFixed(1)} kg (${p.totalTons.toFixed(2)} ton)</div>
+      <div><b>Prepared By:</b> ${escHtml(STATE.userEmail || 'Technical Team')}</div>
+    </div>
+    <table class="submittal-tbl">
+      <thead>
+        <tr><th>SN</th><th>Type</th><th>Dimensions (mm)</th><th>Finish</th><th>Cover</th><th>Qty</th><th>Est. kg</th><th>SAP Code</th></tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+    <div style="font-size:10px; color:#475569;">
+      Note: Weights and cover allowances are engineering estimates based on standard KAMA sheet-metal profiles. No commercial pricing is included.
+    </div>
+    <div class="submittal-sigs">
+      <div class="submittal-sig-box">Prepared By (Engineering)</div>
+      <div class="submittal-sig-box">Reviewed By (Sales / Spec)</div>
+      <div class="submittal-sig-box">Approved By (Consultant / Client)</div>
+    </div>
+  </div>`;
+  area.hidden = false;
+  document.body.classList.add('printing-submittal');
+  const cleanup = () => {
+    document.body.classList.remove('printing-submittal');
+    area.hidden = true;
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  setTimeout(() => {
+    window.print();
+    setTimeout(cleanup, 1200);
+  }, 100);
+}
+
+// ---------------- Edit History Modal (Replaces window.prompt) ----------------
+async function openEditHistoryModal(id) {
+  const list = await getOrderHistory();
+  const found = list.find(x => x.id === id);
+  if (!found) return;
+  $('ehOrderId').value = found.id;
+  $('ehName').value = found.name || '';
+  $('ehNotes').value = found.notes || '';
+  openModal('mdlEditHist');
+  setTimeout(() => $('ehName').focus(), 40);
+}
+
+// ---------------- Per-User Order Templates / Favorites ----------------
+async function renderTemplatesList() {
+  const listEl = $('tplList');
+  if (!listEl) return;
+  const list = await getOrderTemplates();
+  if (list.length === 0) {
+    listEl.innerHTML = `<div class="muted" style="text-align:center; padding:14px;">${escHtml(t('tplEmpty', 'No saved templates yet.'))}</div>`;
+    return;
+  }
+  const isAr = getLang() === 'ar';
+  listEl.innerHTML = list.map(tpl => {
+    const dt = tpl.updatedAt ? new Date(tpl.updatedAt).toLocaleDateString(isAr ? 'ar-EG' : 'en-GB') : '';
+    return `<div class="tpl-row">
+      <div class="tpl-head">
+        <span>⭐ ${escHtml(tpl.name)}</span>
+        <span class="badge b-info">${Array.isArray(tpl.rows) ? tpl.rows.length : (tpl.count || 0)} ${isAr ? 'بند' : 'items'}</span>
+      </div>
+      <div class="tpl-meta">${escHtml(dt)}${tpl.notes ? ' • ' + escHtml(tpl.notes) : ''}</div>
+      <div class="tpl-actions">
+        <button type="button" class="btn btn-xs btn-sky" data-action="tpl-load" data-id="${escHtml(tpl.id)}">${isAr ? '📂 استخدام' : '📂 Load'}</button>
+        <button type="button" class="btn btn-xs btn-red" data-action="tpl-del" data-id="${escHtml(tpl.id)}">🗑️</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function openTemplatesModal() {
+  if ($('tplName')) $('tplName').value = STATE.poSourceName || '';
+  if ($('tplNotes')) $('tplNotes').value = '';
+  await renderTemplatesList();
+  openModal('mdlTemplates');
+}
+
+async function syncTemplatesFromCloud() {
+  if (!navigator.onLine || !STATE.activeUserUid) return;
+  try {
+    const cloud = await fetchCloudTemplates();
+    if (Array.isArray(cloud) && cloud.length > 0) {
+      const local = await getOrderTemplates();
+      const map = new Map();
+      for (const it of [...cloud, ...local]) {
+        if (!it || !it.id) continue;
+        const prev = map.get(it.id);
+        if (!prev || String(it.updatedAt || '') > String(prev.updatedAt || '')) map.set(it.id, it);
+      }
+      await replaceOrderTemplates([...map.values()]);
+    }
+  } catch {}
+}
+
+// ---------------- Admin Usage Insights & Audit Log ----------------
+async function logAdminActionSafely(action, summary) {
+  const entry = {
+    action: String(action || 'UPDATE'),
+    summary: String(summary || ''),
+    byEmail: STATE.userEmail || 'admin',
+    createdAt: new Date().toISOString()
+  };
+  await appendLocalAdminLog(entry).catch(() => {});
+  if (navigator.onLine && STATE.userIsAdmin) {
+    try {
+      await logAdminAction(action, summary);
+    } catch {}
+  }
+  if ($('tab-admin')?.classList.contains('active')) {
+    loadAdminAuditLog().catch(() => {});
+  }
+}
+
+async function renderAdminInsights() {
+  const grid = $('adminInsightsGrid');
+  const bars = $('adminTopSpecs');
+  if (!grid || !bars) return;
+  const [hist, tpls] = await Promise.all([getOrderHistory(), getOrderTemplates()]);
+  const st = computeUsageStats(STATE.poRows, hist, tpls);
+  const users = STATE.registeredUsers || [];
+  const activeUsers = users.filter(u => !u.blocked).length;
+  const blockedUsers = users.filter(u => u.blocked).length;
+  const recUsers = users.filter(u => String(u.recoveryEmail || '').trim()).length;
+  const isAr = getLang() === 'ar';
+
+  grid.innerHTML = `
+    <div class="insight-tile ok"><div class="k">${isAr ? 'مستخدمون نشطون' : 'Active Users'}</div><div class="v">${activeUsers}</div></div>
+    <div class="insight-tile"><div class="k">${isAr ? 'محظورون / استرداد' : 'Blocked / Rec.'}</div><div class="v">${blockedUsers}/${recUsers}</div></div>
+    <div class="insight-tile ok"><div class="k">${isAr ? 'نسبة مطابقة SAP*' : 'SAP Match Rate*'}</div><div class="v">${st.matchRatePct}%</div></div>
+    <div class="insight-tile miss"><div class="k">${isAr ? 'طلبات / قوالب*' : 'Orders / Tpls*'}</div><div class="v">${st.savedOrders}/${st.templatesCount}</div></div>
+  `;
+
+  const chips = arr => arr.length
+    ? arr.map(x => `<span class="insight-chip">${escHtml(x.label)} <b>${x.count}</b></span>`).join('')
+    : `<span class="muted">—</span>`;
+  bars.innerHTML = `
+    <div class="insight-bar-lbl">${isAr ? 'الأكثر استخداماً (الأنواع):' : 'Top CAD Types*:'}</div>
+    <div class="insight-chips">${chips(st.topTypes)}</div>
+    <div class="insight-bar-lbl">${isAr ? 'التشطيبات الأكثر طلباً:' : 'Top Finishes*:'}</div>
+    <div class="insight-chips">${chips(st.topFinishes)}</div>
+    <div class="insight-bar-lbl">${isAr ? 'المقاسات (العرض):' : 'Top Widths*:'}</div>
+    <div class="insight-chips">${chips(st.topWidths)}</div>
+    <div class="muted" style="font-size:10.5px; margin-top:4px;">${isAr ? '* إحصائيات الطلبات تخص حسابك فقط حفاظاً على خصوصية باقي الموظفين.' : '* Order stats reflect your own account only to protect user privacy.'}</div>
+  `;
+}
+
+async function loadAdminAuditLog() {
+  const el = $('adminAuditList');
+  if (!el) return;
+  const isAr = getLang() === 'ar';
+  let logs = [];
+  let sourceNote = '';
+  if (navigator.onLine && STATE.userIsAdmin) {
+    try {
+      logs = await fetchAdminAuditLogs(30);
+    } catch {
+      logs = await getLocalAdminLogs();
+      sourceNote = isAr
+        ? 'يُعرض السجل المحلي فقط (حدّث قواعد Firestore لتفعيل السجل السحابي بين الأجهزة).'
+        : 'Showing local device log (publish updated Firestore rules for cross-device Admin Audit Log).';
+    }
+  } else {
+    logs = await getLocalAdminLogs();
+  }
+  if (!logs.length) {
+    el.innerHTML = `<div class="muted" style="padding:6px 0;">${isAr ? 'لا يوجد نشاط مسجل بعد.' : 'No admin activity recorded yet.'}${sourceNote ? '<br><small>' + escHtml(sourceNote) + '</small>' : ''}</div>`;
+    return;
+  }
+  el.innerHTML = (sourceNote ? `<div class="muted" style="font-size:11px; margin-bottom:6px;">${escHtml(sourceNote)}</div>` : '') +
+    logs.map(l => {
+      const dt = l.createdAt ? new Date(l.createdAt).toLocaleString(isAr ? 'ar-EG' : 'en-GB') : '';
+      return `<div class="audit-log-row">
+        <div class="audit-log-head">
+          <span class="badge b-info">${escHtml(l.action || 'EVENT')}</span>
+          <span class="muted" style="font-size:10.5px;">${escHtml(dt)}</span>
+        </div>
+        <div class="audit-log-sub"><b>${escHtml(l.byEmail || 'admin')}</b> — ${escHtml(l.summary || '')}</div>
+      </div>`;
+    }).join('');
+}
+
 // ---------------- Centralized Company SAP Database Sync ----------------
 async function checkCompanyDbUpdates() {
   if (!navigator.onLine || !STATE.activeUserUid) return;
@@ -1240,9 +1509,9 @@ async function checkCompanyDbUpdates() {
       const localVer = Number(await idbGet('db_cloud_ver').catch(() => 0)) || 0;
       const hasNew = Number(meta.version || 0) > localVer;
       if (hasNew) {
-        if (STATE.dbItems.length === 0) {
-          // Brand-new user / empty local DB: auto-pull silently once so Company DB is ready immediately
-          await pullCompanyDatabase(true);
+        if (STATE.dbItems.length === 0 || STATE.prefs.autoSyncDb !== false) {
+          // Auto-update silently for new users or when Auto-Sync is enabled (default ON)
+          await pullCompanyDatabase(true, STATE.dbItems.length > 0);
           return;
         }
         if (banner) {
@@ -1268,7 +1537,7 @@ async function checkCompanyDbUpdates() {
   } catch {}
 }
 
-async function pullCompanyDatabase(silent = false) {
+async function pullCompanyDatabase(silent = false, isAutoUpdate = false) {
   if (!navigator.onLine) {
     if (!silent) showToast('Offline — connect to internet first.');
     return;
@@ -1295,7 +1564,7 @@ async function pullCompanyDatabase(silent = false) {
     resetDbFilters();
     if (STATE.poRows.length > 0) rematchAll(false);
     haptic(15);
-    showToast(`Synced ${items.length} SAP items from Company Cloud ✓`);
+    showToast(isAutoUpdate ? `🔄 Company SAP DB auto-updated: ${items.length} items ✓` : `Synced ${items.length} SAP items from Company Cloud ✓`);
   } catch (err) {
     if (!silent) {
       await appAlert('Could not download company database:\n' + formatFirebaseError(err), 'Cloud DB Sync');
@@ -1328,6 +1597,7 @@ async function publishLocalDatabaseToCompany() {
       $('btnTopDb').title = '';
     }
     haptic(20);
+    logAdminActionSafely('PUBLISH_DB', `Published ${meta.count} SAP items (${meta.fileName})`).catch(() => {});
     showToast(`Published ${meta.count} items to all users ✓`);
   } catch (err) {
     await appAlert('Publish failed:\n' + formatFirebaseError(err), 'Publish Error');
@@ -2411,7 +2681,7 @@ function bindEvents() {
   document.querySelectorAll('[data-close-modal]').forEach(btn => {
     btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
   });
-  ['mdlExport', 'mdlPaste', 'mdlEditRow', 'mdlBulk', 'mdlHistory', 'mdlDev', 'mdlAccount', 'mdlSetRecovery', 'mdlRefGuide'].forEach(id => {
+  ['mdlExport', 'mdlPaste', 'mdlEditRow', 'mdlBulk', 'mdlHistory', 'mdlEditHist', 'mdlTemplates', 'mdlDev', 'mdlAccount', 'mdlSetRecovery', 'mdlRefGuide'].forEach(id => {
     $(id).addEventListener('click', e => {
       if (e.target === e.currentTarget) closeModal(id);
     });
@@ -2436,6 +2706,7 @@ function bindEvents() {
   });
   $('btnRunPaste').addEventListener('click', runPasteOrder);
   $('btnAddManual').addEventListener('click', openAddManualRow);
+  $('btnOpenTemplates')?.addEventListener('click', openTemplatesModal);
   $('btnOpenHistory').addEventListener('click', openHistoryModal);
   $('btnOpenExport').addEventListener('click', () => {
     if (STATE.poRows.length > 0) openModal('mdlExport');
@@ -2445,6 +2716,7 @@ function bindEvents() {
   $('btnExportMissingSap')?.addEventListener('click', exportMissingSapRequest);
   $('btnExpCsv').addEventListener('click', () => { closeModal('mdlExport'); exportPoCsv(); });
   $('btnShareWa').addEventListener('click', () => { closeModal('mdlExport'); shareWhatsAppSummary(); });
+  $('btnExpSubmittal')?.addEventListener('click', () => { closeModal('mdlExport'); setTimeout(printTechnicalSubmittal, 100); });
   $('btnPrintPo').addEventListener('click', () => { closeModal('mdlExport'); setTimeout(() => window.print(), 120); });
   $('btnCopyAllSap').addEventListener('click', copyAllMatchedSapCodes);
   $('btnCopyBom')?.addEventListener('click', () => {
@@ -2452,6 +2724,75 @@ function bindEvents() {
     if (!bom.hasItems) return;
     const txt = `Approx. BOM — ${STATE.poSourceName || 'Order'}\nSplice Plates: ${bom.splicePlates}\nBolts & Nuts (sets): ${bom.boltsSets}\nSupport Brackets (~1.5m): ${bom.supportBrackets}\nCover Clamps: ${bom.coverClamps}\n(Site estimate — verify against spec)`;
     copyText(txt, 'BOM estimate copied ✓');
+  });
+  $('btnCopyPacking')?.addEventListener('click', () => {
+    const txt = buildPackingSummaryText(STATE.poRows, STATE.poSourceName);
+    if (txt) copyText(txt, 'Packing summary copied ✓');
+  });
+  $('chkAutoSyncDb')?.addEventListener('change', e => {
+    STATE.prefs.autoSyncDb = Boolean(e.target.checked);
+    savePrefs(STATE.prefs);
+    if (STATE.activeUserUid && navigator.onLine) saveCloudPrefs(STATE.prefs).catch(() => {});
+    showToast(STATE.prefs.autoSyncDb ? 'Auto-sync DB enabled ✓' : 'Manual DB updates enabled');
+  });
+  $('btnRefreshInsights')?.addEventListener('click', () => renderAdminInsights());
+  $('btnRefreshAudit')?.addEventListener('click', () => loadAdminAuditLog());
+  $('btnSaveEditHist')?.addEventListener('click', async () => {
+    const id = $('ehOrderId').value;
+    if (!id) return;
+    const list = await getOrderHistory();
+    const found = list.find(x => x.id === id);
+    if (!found) return;
+    const newName = ($('ehName').value || '').trim() || found.name;
+    const newNotes = ($('ehNotes').value || '').trim();
+    const { entry } = await updateOrderHistoryMeta(id, { name: newName, notes: newNotes, synced: false });
+    if (entry && navigator.onLine && STATE.activeUserUid) {
+      syncOrderToCloud(entry).then(() => updateOrderHistoryMeta(id, { synced: true })).catch(() => {});
+    }
+    closeModal('mdlEditHist');
+    await renderHistoryList();
+    showToast('Order updated ✓');
+  });
+  $('btnSaveTemplate')?.addEventListener('click', async () => {
+    if (STATE.poRows.length === 0) {
+      showToast('Load or add order items first.');
+      return;
+    }
+    const nm = ($('tplName').value || '').trim() || STATE.poSourceName || ('Template_' + new Date().toISOString().slice(0, 10));
+    const notes = ($('tplNotes').value || '').trim();
+    const { list } = await saveOrderTemplate(nm, STATE.poRows, notes);
+    if ($('tplNotes')) $('tplNotes').value = '';
+    if (STATE.activeUserUid && navigator.onLine) saveCloudTemplates(list).catch(() => {});
+    await renderTemplatesList();
+    haptic(12);
+    showToast(`Saved template "${nm}" ✓`);
+  });
+  $('tplList')?.addEventListener('click', async e => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const list = await getOrderTemplates();
+    const found = list.find(x => x.id === id);
+    if (btn.dataset.action === 'tpl-load' && found) {
+      if (STATE.poRows.length > 0 && !await appConfirm(`Replace current order with template "${found.name}"?`, { title: 'Load Template', confirmText: 'Load', cancelText: 'Cancel' })) return;
+      pushUndoSnapshot();
+      STATE.poSourceName = found.name;
+      STATE.poRows = structuredClone(found.rows);
+      STATE.poFilter = 'ALL';
+      if (STATE.dbItems.length > 0) {
+        const defs = getDefs();
+        STATE.poRows.forEach(r => matchRowAgainstDb(r, STATE.dbIndex, STATE.coverMode, defs.CovTH));
+      }
+      closeModal('mdlTemplates');
+      syncPoDataChanged(true);
+      showToast(`Loaded template "${found.name}" ✓`);
+    } else if (btn.dataset.action === 'tpl-del' && found) {
+      if (!await appConfirm(`Delete template "${found.name}"?`, { title: 'Delete Template', confirmText: 'Delete', cancelText: 'Cancel', danger: true })) return;
+      const next = await deleteOrderTemplate(id);
+      if (STATE.activeUserUid && navigator.onLine) saveCloudTemplates(next).catch(() => {});
+      await renderTemplatesList();
+      showToast('Template deleted ✓');
+    }
   });
   $('btnPullCompanyDb')?.addEventListener('click', () => pullCompanyDatabase(false));
   $('btnBannerPullDb')?.addEventListener('click', () => pullCompanyDatabase(false));
@@ -2470,6 +2811,12 @@ function bindEvents() {
     }
     STATE.prefs.lang = next;
     savePrefs(STATE.prefs);
+    renderBomCard();
+    renderPoListOnly();
+    if (STATE.userIsAdmin) {
+      renderAdminInsights();
+      loadAdminAuditLog().catch(() => {});
+    }
     if (STATE.activeUserUid && navigator.onLine) saveCloudPrefs(STATE.prefs).catch(() => {});
   };
   $('btnLang')?.addEventListener('click', toggleLang);
@@ -2674,19 +3021,7 @@ function bindEvents() {
         showToast(`Loaded "${found.name}" ✓`);
       }
     } else if (btn.dataset.action === 'hist-edit') {
-      const list = await getOrderHistory();
-      const found = list.find(x => x.id === id);
-      if (!found) return;
-      const newName = window.prompt('Order name:', found.name || '');
-      if (newName === null) return;
-      const newNotes = window.prompt('Notes (optional):', found.notes || '');
-      if (newNotes === null) return;
-      const { entry } = await updateOrderHistoryMeta(id, { name: newName.trim() || found.name, notes: newNotes.trim(), synced: false });
-      if (entry && navigator.onLine && STATE.activeUserUid) {
-        syncOrderToCloud(entry).then(() => updateOrderHistoryMeta(id, { synced: true })).catch(() => {});
-      }
-      renderHistoryList();
-      showToast('Order updated ✓');
+      await openEditHistoryModal(id);
     } else if (btn.dataset.action === 'hist-del') {
       if (!await appConfirm('Delete this saved order?', { title: 'Delete Order', confirmText: 'Delete', cancelText: 'Cancel', danger: true })) return;
       await deleteOrderFromHistory(id);
@@ -3066,6 +3401,7 @@ async function applyAuthenticatedUserStorage(uid) {
   $('defR').value = String(STATE.prefs.defR || 200);
   $('defL').value = String(STATE.prefs.defL || 3000);
   $('defCovTh').value = String(STATE.prefs.defCovTh || 0);
+  if ($('chkAutoSyncDb')) $('chkAutoSyncDb').checked = STATE.prefs.autoSyncDb !== false;
   STATE.coverMode = STATE.prefs.coverMode || 'AUTO';
   document.querySelectorAll('#covModeGroup .seg-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.mode === STATE.coverMode);
@@ -3085,6 +3421,7 @@ async function applyAuthenticatedUserStorage(uid) {
       if (cp) {
         STATE.prefs = { ...STATE.prefs, ...cp };
         savePrefs(STATE.prefs);
+        if ($('chkAutoSyncDb')) $('chkAutoSyncDb').checked = STATE.prefs.autoSyncDb !== false;
         applyTheme(STATE.prefs.theme);
         const syncedLang = STATE.prefs.lang || 'en';
         applyLanguage(syncedLang);
@@ -3092,6 +3429,7 @@ async function applyAuthenticatedUserStorage(uid) {
       }
     }).catch(() => {});
     syncOrdersWithCloud(true).catch(() => {});
+    syncTemplatesFromCloud().catch(() => {});
     checkCompanyDbUpdates().catch(() => {});
   }
   checkSharedInboxFile().catch(() => {});
@@ -3116,6 +3454,7 @@ async function loadRegisteredUsers() {
   try {
     STATE.registeredUsers = await fetchAllRegisteredUsers();
     renderRegisteredUsers();
+    renderAdminInsights().catch(() => {});
   } catch (err) {
     listEl.innerHTML = `<div class="muted" style="padding:8px;">${escHtml(formatFirebaseError(err))}</div>`;
   }
@@ -3175,6 +3514,8 @@ function applyAuthStateUi(state) {
     if (state.isAdmin) {
       loadRegisteredUsers();
       loadResetRequests();
+      renderAdminInsights().catch(() => {});
+      loadAdminAuditLog().catch(() => {});
     }
     return;
   }
@@ -3475,6 +3816,7 @@ function setupAuthGate() {
     sendBtn.disabled = true;
     try {
       const saved = await updateUserRecoveryEmail(target.uid, val);
+      logAdminActionSafely('SET_RECOVERY', `Updated recovery email for ${target.email}`).catch(() => {});
       await loadRegisteredUsers();
       if (sendNow) {
         const res = await sendCompanyPasswordReset(target.email);
@@ -3587,6 +3929,8 @@ function setupAuthGate() {
       roleBtn.disabled = true;
       try {
         await setUserRoleStatus(uid, nextRole);
+        const roleEmail = (Array.isArray(STATE.registeredUsers) && STATE.registeredUsers.find(u => u.uid === uid)?.email) || uid;
+        logAdminActionSafely('SET_ROLE', `Set ${roleEmail} to ${nextRole}`).catch(() => {});
         showToast(nextRole === 'ADMIN' ? 'User promoted to ADMIN ✓' : 'Admin removed (set to USER) ✓');
         await loadRegisteredUsers();
       } catch (err) {
@@ -3608,6 +3952,7 @@ function setupAuthGate() {
       delBtn.disabled = true;
       try {
         await deleteUserRecord(uid);
+        logAdminActionSafely('DELETE_USER', `Deleted user record ${uEmail}`).catch(() => {});
         showToast('User deleted ✓');
         await loadRegisteredUsers();
       } catch (err) {
@@ -3623,6 +3968,8 @@ function setupAuthGate() {
     blkBtn.disabled = true;
     try {
       await setUserBlockedStatus(uid, !currentlyBlocked);
+      const blkEmail = (Array.isArray(STATE.registeredUsers) && STATE.registeredUsers.find(u => u.uid === uid)?.email) || uid;
+      logAdminActionSafely(currentlyBlocked ? 'UNBLOCK_USER' : 'BLOCK_USER', `${currentlyBlocked ? 'Unblocked' : 'Blocked'} ${blkEmail}`).catch(() => {});
       showToast(currentlyBlocked ? 'User unblocked ✓' : 'User blocked ✓');
       await loadRegisteredUsers();
     } catch (err) {
@@ -3647,6 +3994,7 @@ async function init() {
   $('defR').value = String(STATE.prefs.defR || 200);
   $('defL').value = String(STATE.prefs.defL || 3000);
   $('defCovTh').value = String(STATE.prefs.defCovTh || 0);
+  if ($('chkAutoSyncDb')) $('chkAutoSyncDb').checked = STATE.prefs.autoSyncDb !== false;
   STATE.coverMode = STATE.prefs.coverMode || 'AUTO';
   document.querySelectorAll('#covModeGroup .seg-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.mode === STATE.coverMode);
@@ -3687,7 +4035,7 @@ async function init() {
   renderGistDevices();
 
   const updNet = () => {
-    $('lblNetMode').textContent = navigator.onLine ? 'Online • PWA' : 'Offline Mode';
+    $('lblNetMode').textContent = navigator.onLine ? t('netOnline', 'Online • PWA') : t('netOffline', 'Offline Mode');
   };
   window.addEventListener('online', updNet);
   window.addEventListener('offline', updNet);

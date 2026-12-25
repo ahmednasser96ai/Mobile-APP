@@ -26,7 +26,7 @@
         <img src="./logo.png" alt="KAMA Logo" width="48" height="48" style="border-radius:10px;">
         <div>
           <h2 class="auth-title">kama mobile APP</h2>
-          <div class="auth-sub">Construction Sector • v5.0.0 • Company Access</div>
+          <div class="auth-sub">Construction Sector • v5.1.0 • Company Access</div>
         </div>
         <button type="button" class="icon-btn lang-btn" id="btnAuthLang" style="margin-inline-start:auto;" aria-label="Switch language">عربي</button>
       </div>
@@ -43,7 +43,7 @@
             <input type="text" id="authName" placeholder="e.g. Mohamed Ali" autocomplete="name">
           </div>
 
-          <div class="field" style="margin-bottom:10px;">
+          <div class="field" id="authEmailWrap" style="margin-bottom:10px;">
             <label for="authEmail" data-i18n="companyEmail">Company Email (@kamamanufacturing.com)</label>
             <input type="email" id="authEmail" class="mono" placeholder="name@kamamanufacturing.com" autocomplete="email">
           </div>
@@ -140,7 +140,7 @@
       </button>
     </div>
     <div class="app-bar-meta">
-      <div class="brand-sub"><span>v5.0.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+      <div class="brand-sub"><span>v5.1.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       <div class="top-right">
         <button type="button" class="icon-btn lang-btn" id="btnLang" aria-label="Switch language" title="AR / EN">ع</button>
         <button type="button" class="icon-btn" id="btnAccount" aria-label="Account settings" title="Account settings" hidden>👤</button>
@@ -202,6 +202,7 @@
         </div>
         <div class="btn-row">
           <button type="button" class="btn btn-sm btn-teal" id="btnAddManual" data-i18n="addItem" style="flex:1;">➕ Add Item</button>
+          <button type="button" class="btn btn-sm" id="btnOpenTemplates" data-i18n="templates" style="flex:1;">⭐ Templates</button>
           <button type="button" class="btn btn-sm" id="btnOpenHistory" data-i18n="history" style="flex:1;">🕘 History</button>
           <button type="button" class="btn btn-sm btn-green" id="btnOpenExport" data-i18n="exportShare" style="flex:1.15;" disabled>📤 Export / Share</button>
         </div>
@@ -210,7 +211,7 @@
       <!-- COLLAPSIBLE DEFAULTS & COVER MODE -->
       <details class="card no-print defaults-card" id="poDefaultsDetails">
         <summary>
-          <span>⚙️ Order Default Settings</span>
+          <span data-i18n="orderDefaults">⚙️ Order Default Settings</span>
           <span class="defaults-summary-right">
             <span class="defaults-pill" id="lblDefsSummary">HDG50 • R200 • L3000 • Auto</span>
             <span class="defaults-chev" aria-hidden="true">▼</span>
@@ -218,23 +219,23 @@
         </summary>
         <div class="defaults-body">
           <div class="btn-row" style="margin-bottom:9px; justify-content:flex-end;">
-            <button type="button" class="btn btn-sm btn-sky" id="btnRematchSmart" title="Apply to unspecified values only">🔄 Re-Match</button>
-            <button type="button" class="btn btn-sm" id="btnRematchForce" title="Force defaults onto all items">⚡ Force All</button>
+            <button type="button" class="btn btn-sm btn-sky" id="btnRematchSmart" title="Apply to unspecified values only" data-i18n="reMatch">🔄 Re-Match</button>
+            <button type="button" class="btn btn-sm" id="btnRematchForce" title="Force defaults onto all items" data-i18n="forceAll">⚡ Force All</button>
           </div>
           <div class="form-grid-4">
             <div class="field">
-              <label for="defFin">Default Finish</label>
+              <label for="defFin" data-i18n="defFinLbl">Default Finish</label>
               <select id="defFin"></select>
             </div>
             <div class="field">
-              <label for="defR">Default R (mm)</label>
+              <label for="defR" data-i18n="defRLbl">Default R (mm)</label>
               <select id="defR">
                 <option value="200">200</option>
                 <option value="300">300</option>
               </select>
             </div>
             <div class="field">
-              <label for="defL">Default L (mm)</label>
+              <label for="defL" data-i18n="defLLbl">Default L (mm)</label>
               <select id="defL">
                 <option value="3000">3000</option>
                 <option value="2500">2500</option>
@@ -242,7 +243,7 @@
               </select>
             </div>
             <div class="field">
-              <label for="defCovTh">Cover TH (mm)</label>
+              <label for="defCovTh" data-i18n="defCovThLbl">Cover TH (mm)</label>
               <select id="defCovTh">
                 <option value="0">Auto (1.25/1.5)</option>
                 <option value="1.25">1.25 mm</option>
@@ -252,17 +253,17 @@
             </div>
           </div>
           <div class="seg-group" id="covModeGroup" role="group" aria-label="Cover mode">
-            <button type="button" class="seg-btn active" data-mode="AUTO">Auto (From PO)</button>
-            <button type="button" class="seg-btn" data-mode="NO_COV">Body Only</button>
-            <button type="button" class="seg-btn" data-mode="COMBINED_ONLY">1 Code (+W.C)</button>
+            <button type="button" class="seg-btn active" data-mode="AUTO" data-i18n="covAuto">Auto (From PO)</button>
+            <button type="button" class="seg-btn" data-mode="NO_COV" data-i18n="covBody">Body Only</button>
+            <button type="button" class="seg-btn" data-mode="COMBINED_ONLY" data-i18n="covComb">1 Code (+W.C)</button>
           </div>
         </div>
       </details>
 
       <!-- NO DATABASE WARNING BANNER -->
       <div id="poNoDbBar" class="no-db-bar no-print" hidden>
-        <span>⚠️ No SAP Database loaded — all items are marked as having no SAP code.</span>
-        <button type="button" class="btn btn-xs btn-sky" id="btnGoLoadDb">📥 Load Database</button>
+        <span data-i18n="noDbWarn">⚠️ No SAP Database loaded — all items are marked as having no SAP code.</span>
+        <button type="button" class="btn btn-xs btn-sky" id="btnGoLoadDb" data-i18n="loadDb">📥 Load Database</button>
       </div>
 
       <!-- AUDIT SUMMARY BANNER -->
@@ -283,8 +284,26 @@
         <div class="defaults-body">
           <div class="bom-grid" id="bomGrid"></div>
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span class="muted" style="font-size:11px;">Approx. site estimate — verify against project spec.</span>
-            <button type="button" class="btn btn-xs btn-sky" id="btnCopyBom">📋 Copy BOM</button>
+            <span class="muted" style="font-size:11px;" data-i18n="bomNote">Approx. site estimate — verify against project spec.</span>
+            <button type="button" class="btn btn-xs btn-sky" id="btnCopyBom" data-i18n="copyBom">📋 Copy BOM</button>
+          </div>
+        </div>
+      </details>
+
+      <!-- PACKING, WEIGHT & LOADING SUMMARY (NO PRICING) -->
+      <details class="card no-print defaults-card" id="poPackingDetails" hidden>
+        <summary>
+          <span data-i18n="packingTitle">📦 Packing, Weight &amp; Loading Summary</span>
+          <span class="defaults-summary-right">
+            <span class="defaults-pill" id="lblPackingSummary">0 kg</span>
+            <span class="defaults-chev" aria-hidden="true">▼</span>
+          </span>
+        </summary>
+        <div class="defaults-body">
+          <div class="pack-grid" id="packingGrid"></div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="muted" style="font-size:11px;" data-i18n="packingNote">Warehouse loading estimate — verify scale weight before dispatch.</span>
+            <button type="button" class="btn btn-xs btn-sky" id="btnCopyPacking" data-i18n="copyPacking">📋 Copy Packing Summary</button>
           </div>
         </div>
       </details>
@@ -292,19 +311,19 @@
       <!-- 4 KPI FILTER CARDS -->
       <div class="kpi-grid" role="group" aria-label="Filter items by status">
         <button type="button" class="kpi-card active" data-flt="ALL" aria-pressed="true">
-          <div class="kpi-lbl">Total Items</div>
+          <div class="kpi-lbl" data-i18n="kpiAll">Total Items</div>
           <div class="kpi-val" id="kpiAll">0</div>
         </button>
         <button type="button" class="kpi-card k-green" data-flt="MATCH" aria-pressed="false">
-          <div class="kpi-lbl">SAP Matched</div>
+          <div class="kpi-lbl" data-i18n="kpiMatch">SAP Matched</div>
           <div class="kpi-val" id="kpiMatch">0</div>
         </button>
         <button type="button" class="kpi-card k-blue" data-flt="MISSING" aria-pressed="false">
-          <div class="kpi-lbl">No SAP Code</div>
+          <div class="kpi-lbl" data-i18n="kpiMiss">No SAP Code</div>
           <div class="kpi-val" id="kpiMiss">0</div>
         </button>
         <button type="button" class="kpi-card k-amber" data-flt="REVIEW" aria-pressed="false">
-          <div class="kpi-lbl">Review / Warning</div>
+          <div class="kpi-lbl" data-i18n="kpiRev">Review / Warning</div>
           <div class="kpi-val" id="kpiRev">0</div>
         </button>
       </div>
@@ -330,10 +349,10 @@
           </div>
         </div>
         <div class="btn-row">
-          <button type="button" class="btn btn-xs" id="btnSelAll">☑️ Select All</button>
-          <button type="button" class="btn btn-xs" id="btnSelMissing">☑️ Select Missing</button>
-          <button type="button" class="btn btn-xs" id="btnClearSel">⬜ Clear Selection</button>
-          <button type="button" class="btn btn-xs btn-sky" id="btnOpenBulk">✏️ Bulk Edit</button>
+          <button type="button" class="btn btn-xs" id="btnSelAll" data-i18n="selAll">☑️ Select All</button>
+          <button type="button" class="btn btn-xs" id="btnSelMissing" data-i18n="selMissing">☑️ Select Missing</button>
+          <button type="button" class="btn btn-xs" id="btnClearSel" data-i18n="clearSel">⬜ Clear Selection</button>
+          <button type="button" class="btn btn-xs btn-sky" id="btnOpenBulk" data-i18n="bulkEdit">✏️ Bulk Edit</button>
           <button type="button" class="btn btn-xs btn-green" id="btnCopyAllSap" data-i18n="copySap">📋 Copy SAP Codes</button>
           <button type="button" class="btn btn-xs btn-amber" id="btnExportMissingSap" data-i18n="missingSapReq">🛠️ Missing SAP Req</button>
           <button type="button" class="btn btn-xs btn-red" id="btnClearOrder" data-i18n="clearOrder">🗑️ Clear Order</button>
@@ -363,6 +382,10 @@
           <span id="lblDbUpdateMsg">A newer company database is available.</span>
           <button type="button" class="btn btn-xs btn-sky" id="btnBannerPullDb">☁️ Update Now</button>
         </div>
+        <label class="tgl-row" for="chkAutoSyncDb">
+          <input type="checkbox" id="chkAutoSyncDb" checked>
+          <span data-i18n="autoSyncLabel">Auto-update Company DB silently when a new version is published</span>
+        </label>
         <div class="muted" id="lblDbMeta">Upload <span class="mono">Data Base.xlsx</span> or <span class="mono">Data Base 2.xlsx</span> once and it will stay saved offline on your device.</div>
         <div class="db-stats" id="dbStatsBar"></div>
       </div>
@@ -602,10 +625,27 @@
 
       <div class="card">
         <div class="card-title">
-          <span>☁️ Company SAP Database</span>
+          <span data-i18n="companyDbTitle">☁️ Company SAP Database</span>
           <span class="muted" id="lblAdminDbStatus">Local</span>
         </div>
         <button type="button" class="btn btn-blue btn-full" id="btnPublishCompanyDb" data-i18n="publishDb">☁️ Publish Local DB to All Users</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span data-i18n="insightsTitle">📊 Usage &amp; Matching Insights</span>
+          <button type="button" class="btn btn-sm btn-sky" id="btnRefreshInsights" data-i18n="refresh">🔄 Refresh</button>
+        </div>
+        <div class="insight-grid" id="adminInsightsGrid"></div>
+        <div class="insight-bars" id="adminTopSpecs"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span data-i18n="auditLogTitle">📝 Admin Activity Log</span>
+          <button type="button" class="btn btn-sm btn-sky" id="btnRefreshAudit" data-i18n="refresh">🔄 Refresh</button>
+        </div>
+        <div id="adminAuditList"><div class="muted" style="padding:6px 0;">—</div></div>
       </div>
 
       <div class="card">
@@ -692,7 +732,7 @@
   <div class="modal-bg" id="mdlExport" role="dialog" aria-modal="true" aria-labelledby="exportMdlTitle">
     <div class="modal-sheet">
       <div class="modal-hdr">
-        <div class="modal-title" id="exportMdlTitle">📤 Export &amp; Share Order</div>
+        <div class="modal-title" id="exportMdlTitle" data-i18n="exportTitle">📤 Export &amp; Share Order</div>
         <button type="button" class="close-x" data-close-modal="mdlExport" aria-label="Close">✕</button>
       </div>
       <div class="export-list">
@@ -700,6 +740,13 @@
           <span class="export-opt-main">
             <span data-i18n="expXlsxTitle">📊 Export / Share Excel (.xlsx)</span>
             <span class="export-opt-sub" data-i18n="expXlsxSub">Share directly on WhatsApp or save full table</span>
+          </span>
+          <span aria-hidden="true">→</span>
+        </button>
+        <button type="button" class="btn btn-blue export-opt" id="btnExpSubmittal">
+          <span class="export-opt-main">
+            <span data-i18n="expSubmittalTitle">📄 Technical Submittal Sheet (PDF)</span>
+            <span class="export-opt-sub" data-i18n="expSubmittalSub">Clean KAMA-branded printable sheet without pricing</span>
           </span>
           <span aria-hidden="true">→</span>
         </button>
@@ -712,22 +759,22 @@
         </button>
         <button type="button" class="btn btn-amber export-opt" id="btnShareWa">
           <span class="export-opt-main">
-            <span>📤 Share WhatsApp Summary</span>
-            <span class="export-opt-sub">Clean breakdown of matched codes, missing items, and review alerts</span>
+            <span data-i18n="expWaTitle">📤 Share WhatsApp Summary</span>
+            <span class="export-opt-sub" data-i18n="expWaSub">Clean breakdown of matched codes, missing items, and review alerts</span>
           </span>
           <span aria-hidden="true">→</span>
         </button>
         <button type="button" class="btn export-opt" id="btnExpCsv">
           <span class="export-opt-main">
-            <span>🧾 Export CSV File (.csv)</span>
-            <span class="export-opt-sub">Lightweight spreadsheet format compatible with Excel &amp; SAP</span>
+            <span data-i18n="expCsvTitle">🧾 Export CSV File (.csv)</span>
+            <span class="export-opt-sub" data-i18n="expCsvSub">Lightweight spreadsheet format compatible with Excel &amp; SAP</span>
           </span>
           <span aria-hidden="true">→</span>
         </button>
         <button type="button" class="btn export-opt" id="btnPrintPo">
           <span class="export-opt-main">
-            <span>🖨️ Print / Save PDF</span>
-            <span class="export-opt-sub">Clean light-mode print layout even when Dark Mode is active</span>
+            <span data-i18n="expPrintTitle">🖨️ Print / Save PDF</span>
+            <span class="export-opt-sub" data-i18n="expPrintSub">Clean light-mode print layout even when Dark Mode is active</span>
           </span>
           <span aria-hidden="true">→</span>
         </button>
@@ -739,7 +786,7 @@
   <div class="modal-bg" id="mdlPaste" role="dialog" aria-modal="true" aria-labelledby="pasteMdlTitle">
     <div class="modal-sheet">
       <div class="modal-hdr">
-        <div class="modal-title" id="pasteMdlTitle">📋 Paste Order Text (WhatsApp / Excel / PDF)</div>
+        <div class="modal-title" id="pasteMdlTitle" data-i18n="pasteTitle">📋 Paste Order Text (WhatsApp / Excel / PDF)</div>
         <button type="button" class="close-x" data-close-modal="mdlPaste" aria-label="Close">✕</button>
       </div>
       <div class="field" style="margin-bottom:10px;">
@@ -750,7 +797,7 @@
         <label for="pasteBox">Order Text</label>
         <textarea id="pasteBox" class="paste-area" placeholder="Paste order lines here..."></textarea>
       </div>
-      <button type="button" class="btn btn-sky btn-full" id="btnRunPaste">⚡ Parse &amp; Match Against Database</button>
+      <button type="button" class="btn btn-sky btn-full" id="btnRunPaste" data-i18n="pasteRun">⚡ Parse &amp; Match Against Database</button>
     </div>
   </div>
 
@@ -875,7 +922,7 @@
       <div class="hist-controls">
         <input type="search" id="histSearch" placeholder="🔍 Search orders or notes..." autocomplete="off">
         <div class="chip-strip" id="histStatusChips">
-          <button type="button" class="q-chip active" data-hist-st="ALL">All</button>
+          <button type="button" class="q-chip active" data-hist-st="ALL" data-i18n="stAll">All</button>
           <button type="button" class="q-chip" data-hist-st="draft" data-i18n="stDraft">Draft</button>
           <button type="button" class="q-chip" data-hist-st="sent" data-i18n="stSent">Sent</button>
           <button type="button" class="q-chip" data-hist-st="approved" data-i18n="stApproved">Approved</button>
@@ -939,7 +986,7 @@
   <div class="modal-bg" id="mdlAccount" role="dialog" aria-modal="true" aria-labelledby="accMdlTitle">
     <div class="modal-sheet" style="max-width:440px;">
       <div class="modal-hdr">
-        <div class="modal-title" id="accMdlTitle">👤 My Account</div>
+        <div class="modal-title" id="accMdlTitle" data-i18n="myAccount">👤 My Account</div>
         <button type="button" class="close-x" data-close-modal="mdlAccount" aria-label="Close">✕</button>
       </div>
       <div class="auth-hint" style="margin-bottom:12px;">
@@ -953,10 +1000,10 @@
       <div class="muted" style="font-size:11.5px; margin-bottom:8px;">
         If you forget your password, reset codes go here first — bypassing company Microsoft 365 filtering.
       </div>
-      <button type="button" class="btn btn-sky btn-full" id="btnSaveRecoveryEmail" style="margin-bottom:14px;">💾 Save Recovery Email</button>
+      <button type="button" class="btn btn-sky btn-full" id="btnSaveRecoveryEmail" data-i18n="saveRecovery" style="margin-bottom:14px;">💾 Save Recovery Email</button>
 
       <div id="accPassSection">
-        <div class="auth-divider"><span>CHANGE PASSWORD</span></div>
+        <div class="auth-divider"><span data-i18n="changePass">CHANGE PASSWORD</span></div>
         <div class="field" style="margin-bottom:8px;">
           <label for="accCurPass">Current Password</label>
           <div class="pass-wrap">
@@ -971,7 +1018,7 @@
             <button type="button" class="pass-eye" data-toggle-pass="accNewPass" aria-label="Show password">👁️</button>
           </div>
         </div>
-        <button type="button" class="btn btn-blue btn-full" id="btnChangePassword" style="margin-bottom:10px;">🔑 Update Password</button>
+        <button type="button" class="btn btn-blue btn-full" id="btnChangePassword" data-i18n="updatePass" style="margin-bottom:10px;">🔑 Update Password</button>
       </div>
       <div class="muted" id="accGoogleOnlyNote" style="font-size:11.5px; margin-bottom:10px;" hidden>
         You signed in using Google. Manage your password directly in your Google Account settings.
@@ -1038,6 +1085,51 @@
         <tr><th>Support Spacing</th><td>~1 support every 1.5 m along straight runs</td></tr>
         <tr><th>Cover Clamps</th><td>4 per 3m straight cover | 2 per fitting cover</td></tr>
       </table>
+    </div>
+  </div>
+
+  <!-- PRINT-ONLY TECHNICAL SUBMITTAL SHEET (NO PRICING) -->
+  <div id="printSubmittalArea" class="print-only-submittal" hidden></div>
+
+  <!-- MODAL: EDIT ORDER NAME & NOTES (Replaces window.prompt) -->
+  <div class="modal-bg" id="mdlEditHist" role="dialog" aria-modal="true" aria-labelledby="ehMdlTitle">
+    <div class="modal-sheet" style="max-width:440px;">
+      <div class="modal-hdr">
+        <div class="modal-title" id="ehMdlTitle" data-i18n="editOrderMetaTitle">✏️ Edit Order Name &amp; Notes</div>
+        <button type="button" class="close-x" data-close-modal="mdlEditHist" aria-label="Close">✕</button>
+      </div>
+      <input type="hidden" id="ehOrderId">
+      <div class="field" style="margin-bottom:10px;">
+        <label for="ehName" data-i18n="orderNameLbl">Order Name</label>
+        <input type="text" id="ehName" maxlength="100">
+      </div>
+      <div class="field" style="margin-bottom:12px;">
+        <label for="ehNotes" data-i18n="orderNotesLbl">Notes (Optional)</label>
+        <textarea id="ehNotes" rows="3" maxlength="400"></textarea>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-sky" id="btnSaveEditHist" data-i18n="saveChanges" style="flex:1.4;">💾 Save Changes</button>
+        <button type="button" class="btn" data-close-modal="mdlEditHist" data-i18n="cancelBtn" style="flex:1;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ORDER TEMPLATES / FAVORITES -->
+  <div class="modal-bg" id="mdlTemplates" role="dialog" aria-modal="true" aria-labelledby="tplMdlTitle">
+    <div class="modal-sheet" style="max-width:500px;">
+      <div class="modal-hdr">
+        <div class="modal-title" id="tplMdlTitle" data-i18n="tplTitle">⭐ Order Templates / Favorites</div>
+        <button type="button" class="close-x" data-close-modal="mdlTemplates" aria-label="Close">✕</button>
+      </div>
+      <div class="field" style="margin-bottom:8px;">
+        <input type="text" id="tplName" data-i18n-ph="tplNamePh" placeholder="Template name (e.g. Standard Tray PO)" maxlength="80">
+      </div>
+      <div class="field" style="margin-bottom:8px;">
+        <input type="text" id="tplNotes" data-i18n-ph="tplNotesPh" placeholder="Optional notes..." maxlength="200">
+      </div>
+      <button type="button" class="btn btn-sky btn-full" id="btnSaveTemplate" data-i18n="saveAsTpl" style="margin-bottom:8px;">⭐ Save Current Order as Template</button>
+      <div class="muted" style="font-size:11px; margin-bottom:10px;" data-i18n="tplHint">Templates are private to your account and sync with the cloud automatically.</div>
+      <div id="tplList"></div>
     </div>
   </div>
 

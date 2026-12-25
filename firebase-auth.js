@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v5.0.0 — Auth, Optional Recovery Email, OTP Reset & Cloud Sync
+// KAMA Mobile APP v5.1.0 — Auth, Optional Recovery Email, OTP Reset, Cloud Sync & Audit Log
 // ============================================================================
 // 100% Free Firebase Spark Plan (No Credit Card / No Blaze / No IT Needed!)
 // - Every user has their own password (protects personal data per user).
@@ -587,6 +587,7 @@ export async function saveCloudPrefs(prefs) {
     coverMode: prefs.coverMode || 'AUTO',
     theme: prefs.theme || 'auto',
     lang: prefs.lang === 'ar' ? 'ar' : 'en',
+    autoSyncDb: prefs.autoSyncDb !== false,
     updatedAt: new Date().toISOString()
   }, { merge: true });
 }
@@ -596,6 +597,73 @@ export async function fetchCloudPrefs() {
   if (!user) return null;
   const snap = await getDoc(doc(db, 'users', user.uid, 'state', 'prefs'));
   return snap.exists() ? (snap.data() || null) : null;
+}
+
+// ==================== PRIVATE PER-USER ORDER TEMPLATES ====================
+export async function saveCloudTemplates(list) {
+  const user = auth.currentUser;
+  if (!user) return false;
+  const compact = (Array.isArray(list) ? list : []).slice(0, 40).map(t => ({
+    id: String(t.id || ''),
+    name: String(t.name || 'Template').slice(0, 80),
+    notes: String(t.notes || '').slice(0, 200),
+    updatedAt: t.updatedAt || new Date().toISOString(),
+    count: Array.isArray(t.rows) ? t.rows.length : Number(t.count || 0),
+    rowsJson: JSON.stringify(t.rows || [])
+  }));
+  const payload = JSON.stringify(compact);
+  if (payload.length > 750000) {
+    throw new Error('Templates exceed single-document cloud sync limit (750 KB). Saved locally.');
+  }
+  await setDoc(doc(db, 'users', user.uid, 'state', 'templates'), {
+    items: compact,
+    updatedAt: new Date().toISOString()
+  });
+  return true;
+}
+
+export async function fetchCloudTemplates() {
+  const user = auth.currentUser;
+  if (!user) return null;
+  const snap = await getDoc(doc(db, 'users', user.uid, 'state', 'templates'));
+  if (!snap.exists()) return null;
+  const raw = (snap.data() && snap.data().items) || [];
+  return raw.map(t => {
+    let rows = [];
+    try { rows = JSON.parse(t.rowsJson || '[]'); } catch {}
+    return {
+      id: String(t.id || ''),
+      name: String(t.name || 'Template'),
+      notes: String(t.notes || ''),
+      updatedAt: t.updatedAt || '',
+      count: Array.isArray(rows) ? rows.length : Number(t.count || 0),
+      rows: Array.isArray(rows) ? rows : []
+    };
+  }).filter(x => x.id && x.rows.length > 0);
+}
+
+// ==================== ADMIN AUDIT LOG (Admin-only collection) ====================
+export async function logAdminAction(action, summary) {
+  const user = auth.currentUser;
+  const entry = {
+    action: String(action || 'UPDATE').slice(0, 40),
+    summary: String(summary || '').slice(0, 260),
+    byEmail: user ? normalizeEmail(user.email) : 'admin',
+    createdAt: new Date().toISOString()
+  };
+  await addDoc(collection(db, 'admin_logs'), entry);
+  return entry;
+}
+
+export async function fetchAdminAuditLogs(maxCount = 40) {
+  const snap = await getDocs(collection(db, 'admin_logs'));
+  const list = [];
+  snap.forEach(d => {
+    list.push({ id: d.id, ...(d.data() || {}) });
+  });
+  return list
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(0, maxCount);
 }
 
 // ==================== CENTRALIZED COMPANY SAP DATABASE (Chunked Firestore) ====================

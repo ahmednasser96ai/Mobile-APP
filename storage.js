@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v5.0.0 — Per-User Scoped IndexedDB, Smart History & Prefs
+// KAMA CAD & ERP MOBILE PRO v5.1.0 — Per-User Scoped IndexedDB, Smart History, Templates & Prefs
 // ============================================================================
 import { DEFAULT_PREFS, DEFAULT_GIST_CONFIG } from './catalog.js';
 
@@ -192,6 +192,68 @@ export async function replaceOrderHistory(list) {
     .sort((a, b) => String(b.updatedAt || b.savedAt || '').localeCompare(String(a.updatedAt || a.savedAt || '')))
     .slice(0, MAX_ORDER_HISTORY);
   await idbSet(userKey('po_history'), clean);
+  return clean;
+}
+
+// ---------------- Per-User Order Templates / Favorites ----------------
+const MAX_TEMPLATES = 40;
+
+export async function getOrderTemplates() {
+  if (_activeUid === 'anon') return [];
+  const list = await idbGet(userKey('po_templates'));
+  return Array.isArray(list) ? list : [];
+}
+
+export async function saveOrderTemplate(name, rows, notes = '') {
+  if (_activeUid === 'anon') return { list: [], entry: null };
+  const list = await getOrderTemplates();
+  const cleanName = String(name || 'Template').trim().slice(0, 80) || 'Template';
+  const nowIso = new Date().toISOString();
+  const entry = {
+    id: 'tpl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+    name: cleanName,
+    notes: String(notes || '').trim().slice(0, 200),
+    updatedAt: nowIso,
+    count: (rows || []).length,
+    rows: structuredClone(rows || [])
+  };
+  const next = [entry, ...list].slice(0, MAX_TEMPLATES);
+  await idbSet(userKey('po_templates'), next);
+  return { list: next, entry };
+}
+
+export async function deleteOrderTemplate(id) {
+  if (_activeUid === 'anon') return [];
+  const list = await getOrderTemplates();
+  const next = list.filter(x => x.id !== id);
+  await idbSet(userKey('po_templates'), next);
+  return next;
+}
+
+export async function replaceOrderTemplates(list) {
+  if (_activeUid === 'anon') return [];
+  const clean = (Array.isArray(list) ? list : [])
+    .filter(x => x && x.id && Array.isArray(x.rows))
+    .slice()
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))
+    .slice(0, MAX_TEMPLATES);
+  await idbSet(userKey('po_templates'), clean);
+  return clean;
+}
+
+// ---------------- Local Fallback Admin Audit Log ----------------
+const MAX_AUDIT_LOGS = 60;
+
+export async function getLocalAdminLogs() {
+  const list = await idbGet('admin_audit_local');
+  return Array.isArray(list) ? list : [];
+}
+
+export async function appendLocalAdminLog(entry) {
+  if (!entry) return [];
+  const list = await getLocalAdminLogs();
+  const clean = [entry, ...list].slice(0, MAX_AUDIT_LOGS);
+  await idbSet('admin_audit_local', clean);
   return clean;
 }
 

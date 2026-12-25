@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kama-cad-mobile-v5-0-0';
+const CACHE_NAME = 'kama-cad-mobile-v5-1-0';
 const SHARE_INBOX_CACHE = 'kama-share-inbox';
 
 const CRITICAL_ASSETS = [

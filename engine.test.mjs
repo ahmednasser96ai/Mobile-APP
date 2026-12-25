@@ -21,6 +21,9 @@ import {
   estimateRowMetrics,
   estimateOrderTotals,
   estimateOrderAccessories,
+  estimateOrderPacking,
+  buildPackingSummaryText,
+  computeUsageStats,
   buildWhatsAppSummary,
   buildMissingSapSummary,
   stripForDesktopJson,
@@ -332,7 +335,7 @@ test('v1.0.0: stripForDesktopJson sets typed defaults & version/Gist config are 
   assert.strictEqual(stripped[0].HasHardBlock, false);
   assert.strictEqual(stripped[0].W1, 0);
   assert.strictEqual(stripped[0].SapMain, '');
-  assert.equal(APP_VERSION, '5.0.0');
+  assert.equal(APP_VERSION, '5.1.0');
   assert.equal(DEFAULT_GIST_CONFIG.user, '');
   assert.equal(DEFAULT_GIST_CONFIG.id, '');
 });
@@ -477,3 +480,48 @@ test('v4.1.0: buildWhatsAppSummary contains zero pricing terms (no EGP, VAT, or 
   assert.match(wa, /100001/);
 });
 
+
+test('v5.1.0: estimateOrderPacking & buildPackingSummaryText compute weights, bundles, pallets & straps with zero pricing', () => {
+  const rows = [
+    { CadType: 'ST', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, L: 3000, Finish: 'HDG50', QtyText: '33 M', WithCover: true, CoverTH: 1.25 },
+    { CadType: 'HE', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, R: 200, Finish: 'HDG50', QtyText: '9 Pcs', WithCover: false },
+    { CadType: 'HARDWARE', LineType: 'TRAY', W1: 0, H: 0, TH: 0, QtyText: '10 Pcs' }
+  ];
+  const p = estimateOrderPacking(rows);
+  assert.equal(p.hasItems, true);
+  assert.equal(p.straightPcs, 11);
+  assert.equal(p.straightBundles, 2); // ceil(11/10)
+  assert.equal(p.fittingPcs, 9);
+  assert.equal(p.fittingBoxes, 2); // ceil(9/8)
+  assert.equal(p.coverPcs, 11);
+  assert.equal(p.nonCadPcs, 10);
+  assert.ok(p.bodyWtKg > 200 && p.coverWtKg > 80);
+  assert.equal(p.totalWtKg, Number((p.bodyWtKg + p.coverWtKg).toFixed(1)));
+  assert.ok(p.estPallets >= 1 && p.estStraps === 8);
+
+  const txt = buildPackingSummaryText(rows, 'PO-Truck');
+  assert.match(txt, /Packing & Weight Summary — PO-Truck/);
+  assert.doesNotMatch(txt, /EGP|VAT|Price|Pricing/i);
+});
+
+test('v5.1.0: computeUsageStats aggregates match rate and top CAD types, finishes & widths', () => {
+  const cur = [
+    { Status: 'EXACT MATCH', CadType: 'ST', Finish: 'HDG50', W1: 300 },
+    { Status: 'GEN CAD', CadType: 'ST', Finish: 'HDG50', W1: 300 },
+    { Status: 'NON-CAD', CadType: 'HARDWARE', Finish: '', W1: 0 }
+  ];
+  const hist = [
+    { rows: [{ Status: 'BODY+COV MATCH', CadType: 'HE', Finish: 'GL', W1: 400 }] }
+  ];
+  const st = computeUsageStats(cur, hist, [{ id: 't1', rows: cur }]);
+  assert.equal(st.savedOrders, 1);
+  assert.equal(st.templatesCount, 1);
+  assert.equal(st.totalItems, 4);
+  assert.equal(st.matched, 2);
+  assert.equal(st.missing, 1);
+  assert.equal(st.nonCad, 1);
+  assert.equal(st.matchRatePct, 67); // 2 / 3 CAD items
+  assert.equal(st.topTypes[0].label, 'ST');
+  assert.equal(st.topFinishes[0].label, 'HDG50');
+  assert.equal(st.topWidths[0].label, 'W300');
+});

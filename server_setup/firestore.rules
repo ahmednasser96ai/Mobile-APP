@@ -71,6 +71,11 @@ service cloud.firestore {
       allow write, delete: if isAdmin();
     }
 
+    // Admin-only activity / audit log (non-admin employees cannot read)
+    match /admin_logs/{logId} {
+      allow read, create, delete: if isAdmin();
+    }
+
     // Fallback password reset request queue for Admin panel
     match /password_reset_requests/{reqId} {
       allow create: if request.resource.data.keys().hasOnly(['email', 'status', 'note', 'createdAt'])

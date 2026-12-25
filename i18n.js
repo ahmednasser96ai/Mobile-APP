@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v5.0.0 — Bilingual EN / AR Dictionary (RTL/LTR)
+// KAMA Mobile APP v5.1.0 — Full Bilingual EN / AR Dictionary (RTL/LTR)
 // ============================================================================
 
 const DICT = {
@@ -30,9 +30,19 @@ const DICT = {
     camera: '📸 كاميرا',
     pasteText: '📋 لصق نص',
     addItem: '➕ إضافة بند',
+    templates: '⭐ القوالب',
     history: '🕘 السجل',
     exportShare: '📤 تصدير / مشاركة',
     orderDefaults: '⚙️ إعدادات الطلب الافتراضية',
+    reMatch: '🔄 إعادة مطابقة',
+    forceAll: '⚡ تطبيق على الكل',
+    defFinLbl: 'التشطيب الافتراضي',
+    defRLbl: 'نصف القطر R (مم)',
+    defLLbl: 'الطول L (مم)',
+    defCovThLbl: 'سُمك الغطاء (مم)',
+    covAuto: 'تلقائي (من الطلب)',
+    covBody: 'بدون غطاء',
+    covComb: 'كود واحد (+غطاء)',
     noDbWarn: '⚠️ لا توجد قاعدة بيانات SAP محمّلة — البنود بدون كود SAP.',
     loadDb: '📥 تحميل البيانات',
     kpiAll: 'إجمالي البنود',
@@ -47,6 +57,11 @@ const DICT = {
     missingSapReq: '🛠️ طلب تكويد SAP',
     clearOrder: '🗑️ مسح الطلب',
     bomTitle: '🔩 تقدير الإكسسوارات (BOM تقريبي)',
+    bomNote: 'تقدير تقريبي للموقع — يُراجع مع مواصفة المشروع.',
+    copyBom: '📋 نسخ BOM',
+    packingTitle: '📦 ملخص الوزن والتعبئة والشحن',
+    packingNote: 'تقدير مبدئي للمخزن والتحميل — يُراجع على الميزان قبل الشحن.',
+    copyPacking: '📋 نسخ ملخص الشحن',
     dbTitle: '🗄️ قاعدة بيانات SAP (أوفلاين)',
     uploadDb: '📥 تحميل Data Base.xlsx',
     syncCompanyDb: '☁️ سحب تحديث الشركة',
@@ -61,7 +76,11 @@ const DICT = {
     resetReqs: '🔑 طلبات تغيير الباسورد',
     regUsers: '👥 المستخدمون المسجلون',
     refresh: '🔄 تحديث',
+    companyDbTitle: '☁️ قاعدة بيانات SAP للشركة',
     publishDb: '☁️ نشر قاعدة البيانات لكل الموظفين',
+    autoSyncLabel: 'تحديث تلقائي لقاعدة البيانات عند نزول إصدار جديد',
+    insightsTitle: '📊 إحصائيات الاستخدام والمطابقة',
+    auditLogTitle: '📝 سجل نشاط الأدمن',
     desktopGist: '🔐 التحكم بأجهزة الكمبيوتر (Gist)',
     killSwitch: '⛔ مفتاح الإيقاف الطارئ (KILL_ALL)',
     authDevices: '💻 الأجهزة المصرح بها',
@@ -73,9 +92,22 @@ const DICT = {
     savedHistory: '🕘 سجل الطلبات المحفوظة',
     saveCurHist: '💾 حفظ الطلب الحالي ومزامنته',
     syncCloud: '☁️ مزامنة السحابة',
+    editOrderMetaTitle: '✏️ تعديل اسم وملاحظات الطلب',
+    orderNameLbl: 'اسم الطلب',
+    orderNotesLbl: 'ملاحظات (اختياري)',
+    saveChanges: '💾 حفظ التعديلات',
+    cancelBtn: 'إلغاء',
+    tplTitle: '⭐ قوالب الطلبات المتكررة',
+    tplNamePh: 'اسم القالب (مثال: طلب مشروع أكتوبر)',
+    tplNotesPh: 'ملاحظات اختيارية...',
+    saveAsTpl: '⭐ حفظ الطلب الحالي كقالب',
+    tplEmpty: 'لا توجد قوالب محفوظة بعد — احفظ أي طلب متكرر لاستخدامه بسرعة.',
+    tplHint: 'تُحفظ القوالب في حسابك الخاص فقط وتُزامَن مع السحابة تلقائياً.',
     exportTitle: '📤 تصدير ومشاركة الطلب',
     expXlsxTitle: '📊 تقرير إكسل (.xlsx)',
     expXlsxSub: 'مشاركة مباشرة على واتساب أو حفظ الملف',
+    expSubmittalTitle: '📄 بطاقة اعتماد فني (Submittal PDF)',
+    expSubmittalSub: 'نسخة رسمية باسم KAMA بدون أسعار للطباعة أو الإرسال',
     expMissTitle: '🛠️ طلب تكويد البنود الناقصة (ERP)',
     expMissSub: 'تصدير إكسل/رسالة للأصناف بدون كود SAP فقط',
     expWaTitle: '📤 ملخص واتساب',
@@ -84,11 +116,25 @@ const DICT = {
     expCsvSub: 'صيغة خفيفة متوافقة مع إكسل وSAP',
     expPrintTitle: '🖨️ طباعة / حفظ PDF',
     expPrintSub: 'نسخة طباعة فاتحة حتى في الوضع الليلي',
+    pasteTitle: '📋 لصق نص الطلب (واتساب / إكسل / PDF)',
+    pasteRun: '⚡ تحليل ومطابقة مع قاعدة البيانات',
+    stAll: 'الكل',
     stDraft: 'مسودة',
     stSent: 'تم الإرسال',
     stApproved: 'معتمد',
     stRejected: 'مرفوض',
     noItemsHist: 'لا توجد طلبات محفوظة بعد.',
+    netOnline: 'متصل • PWA',
+    netOffline: 'وضع أوفلاين',
+    statusExact: 'مطابق تماماً',
+    statusBodyCov: 'جسم + غطاء مطابق',
+    statusGenCad: 'بدون كود SAP',
+    statusGenBody: 'غطاء مطابق / جسم ناقص',
+    statusGenCov: 'جسم مطابق / غطاء ناقص',
+    statusCheckDims: 'راجع المقاسات',
+    statusDiffFin: 'تشطيب مختلف',
+    statusDiffCov: 'سُمك غطاء مختلف',
+    statusNonCad: 'إكسسوار / غير قياسي',
     langBtn: 'EN',
     installMsg: '📲 ثبّت kama Mobile APP على الشاشة الرئيسية كتطبيق',
     installNow: 'تثبيت الآن',
@@ -99,7 +145,7 @@ const DICT = {
     signIn: 'Sign In',
     createAccount: 'Create Account',
     fullName: 'Full Name',
-    companyEmail: 'Company Email (@kamamanufacturing.com)',
+    companyEmail: 'Company Email \u2066(@kamamanufacturing.com)\u2069',
     password: 'Password',
     recoveryOptional: 'Recovery Email (Optional — Gmail)',
     recoveryHint: 'Optional — if you also want backup reset codes sent to a personal Gmail instead of @kamamanufacturing.com.',
@@ -122,9 +168,19 @@ const DICT = {
     camera: '📸 Camera',
     pasteText: '📋 Paste Text',
     addItem: '➕ Add Item',
+    templates: '⭐ Templates',
     history: '🕘 History',
     exportShare: '📤 Export / Share',
     orderDefaults: '⚙️ Order Default Settings',
+    reMatch: '🔄 Re-Match',
+    forceAll: '⚡ Force All',
+    defFinLbl: 'Default Finish',
+    defRLbl: 'Default R (mm)',
+    defLLbl: 'Default L (mm)',
+    defCovThLbl: 'Cover TH (mm)',
+    covAuto: 'Auto (From PO)',
+    covBody: 'Body Only',
+    covComb: '1 Code (+W.C)',
     noDbWarn: '⚠️ No SAP Database loaded — all items are marked as having no SAP code.',
     loadDb: '📥 Load Database',
     kpiAll: 'Total Items',
@@ -139,6 +195,11 @@ const DICT = {
     missingSapReq: '🛠️ Missing SAP Req',
     clearOrder: '🗑️ Clear Order',
     bomTitle: '🔩 Est. Accessories (Approx. BOM)',
+    bomNote: 'Approx. site estimate — verify against project spec.',
+    copyBom: '📋 Copy BOM',
+    packingTitle: '📦 Packing, Weight & Loading Summary',
+    packingNote: 'Warehouse loading estimate — verify scale weight before dispatch.',
+    copyPacking: '📋 Copy Packing Summary',
     dbTitle: '🗄️ SAP Database (Offline Ready)',
     uploadDb: '📥 Load Data Base.xlsx',
     syncCompanyDb: '☁️ Sync Company DB',
@@ -153,7 +214,11 @@ const DICT = {
     resetReqs: '🔑 Password Reset Requests',
     regUsers: '👥 Registered Mobile Users',
     refresh: '🔄 Refresh',
+    companyDbTitle: '☁️ Company SAP Database',
     publishDb: '☁️ Publish Local DB to All Users',
+    autoSyncLabel: 'Auto-update Company DB silently when a new version is published',
+    insightsTitle: '📊 Usage & Matching Insights',
+    auditLogTitle: '📝 Admin Activity Log',
     desktopGist: '🔐 Desktop Access Control (GitHub Gist)',
     killSwitch: '⛔ Emergency Kill-Switch (KILL_ALL)',
     authDevices: '💻 Authorized Devices',
@@ -165,9 +230,22 @@ const DICT = {
     savedHistory: '🕘 Saved Order History',
     saveCurHist: '💾 Save Current Order & Sync',
     syncCloud: '☁️ Sync Cloud',
+    editOrderMetaTitle: '✏️ Edit Order Name & Notes',
+    orderNameLbl: 'Order Name',
+    orderNotesLbl: 'Notes (Optional)',
+    saveChanges: '💾 Save Changes',
+    cancelBtn: 'Cancel',
+    tplTitle: '⭐ Order Templates / Favorites',
+    tplNamePh: 'Template name (e.g. Standard Tray PO)',
+    tplNotesPh: 'Optional notes...',
+    saveAsTpl: '⭐ Save Current Order as Template',
+    tplEmpty: 'No saved templates yet — save any recurring order for instant reuse.',
+    tplHint: 'Templates are private to your account and sync with the cloud automatically.',
     exportTitle: '📤 Export & Share Order',
     expXlsxTitle: '📊 Export / Share Excel (.xlsx)',
     expXlsxSub: 'Share directly on WhatsApp or save full table',
+    expSubmittalTitle: '📄 Technical Submittal Sheet (PDF)',
+    expSubmittalSub: 'Clean KAMA-branded printable sheet without pricing',
     expMissTitle: '🛠️ Missing SAP Code Request (ERP)',
     expMissSub: 'Export Excel or message with items needing new SAP code',
     expWaTitle: '📤 Share WhatsApp Summary',
@@ -176,17 +254,43 @@ const DICT = {
     expCsvSub: 'Lightweight spreadsheet format for Excel & SAP',
     expPrintTitle: '🖨️ Print / Save PDF',
     expPrintSub: 'Clean light-mode print layout even in Dark Mode',
+    pasteTitle: '📋 Paste Order Text (WhatsApp / Excel / PDF)',
+    pasteRun: '⚡ Parse & Match Against Database',
+    stAll: 'All',
     stDraft: 'Draft',
     stSent: 'Sent',
     stApproved: 'Approved',
     stRejected: 'Rejected',
     noItemsHist: 'No saved orders in history yet.',
+    netOnline: 'Online • PWA',
+    netOffline: 'Offline Mode',
+    statusExact: 'EXACT MATCH',
+    statusBodyCov: 'BODY+COV MATCH',
+    statusGenCad: 'NO SAP CODE',
+    statusGenBody: 'COV OK / NO BODY',
+    statusGenCov: 'BODY OK / NO COV',
+    statusCheckDims: 'CHECK DIMS',
+    statusDiffFin: 'DIFF FINISH',
+    statusDiffCov: 'DIFF COV TH',
+    statusNonCad: 'NON-CAD',
     langBtn: 'ع',
     installMsg: '📲 Install kama Mobile APP on your home screen as an app',
     installNow: 'Install Now',
     updateReady: '✨ A new app update is ready',
     updateNow: 'Update Now'
   }
+};
+
+const STATUS_I18N_MAP = {
+  'EXACT MATCH': 'statusExact',
+  'BODY+COV MATCH': 'statusBodyCov',
+  'GEN CAD': 'statusGenCad',
+  'GEN BODY': 'statusGenBody',
+  'GEN COVER': 'statusGenCov',
+  'CHECK DIMS': 'statusCheckDims',
+  'DIFF FINISH': 'statusDiffFin',
+  'DIFF COV TH': 'statusDiffCov',
+  'NON-CAD': 'statusNonCad'
 };
 
 let _curLang = 'en';
@@ -199,6 +303,12 @@ export function t(key, fallback = '') {
   return (DICT[_curLang] && DICT[_curLang][key]) || DICT.en[key] || fallback || key;
 }
 
+export function tStatus(rawStatus, fallback = '') {
+  const k = STATUS_I18N_MAP[String(rawStatus || '').toUpperCase()];
+  if (k && DICT[_curLang] && DICT[_curLang][k]) return DICT[_curLang][k];
+  return fallback || rawStatus || '';
+}
+
 export function applyLanguage(lang) {
   _curLang = lang === 'ar' ? 'ar' : 'en';
   document.documentElement.lang = _curLang;
@@ -207,9 +317,15 @@ export function applyLanguage(lang) {
     const k = el.getAttribute('data-i18n');
     if (k && DICT[_curLang][k]) el.textContent = DICT[_curLang][k];
   });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => {
+    const k = el.getAttribute('data-i18n-ph');
+    if (k && DICT[_curLang][k]) el.setAttribute('placeholder', DICT[_curLang][k]);
+  });
   const btn = document.getElementById('btnLang');
   if (btn) btn.textContent = DICT[_curLang].langBtn;
   const authBtn = document.getElementById('btnAuthLang');
   if (authBtn) authBtn.textContent = _curLang === 'ar' ? 'EN' : 'عربي';
+  const netEl = document.getElementById('lblNetMode');
+  if (netEl) netEl.textContent = navigator.onLine ? t('netOnline', 'Online • PWA') : t('netOffline', 'Offline Mode');
   return _curLang;
 }

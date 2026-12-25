@@ -2230,6 +2230,158 @@ export function estimateOrderAccessories(rows) {
   };
 }
 
+// ---------------- Packing / Loading Weight Summary (No Pricing) ----------------
+export function estimateOrderPacking(rows) {
+  let bodyWtKg = 0;
+  let coverWtKg = 0;
+  let straightPcs = 0;
+  let straightMeters = 0;
+  let fittingPcs = 0;
+  let coverPcs = 0;
+  let nonCadPcs = 0;
+  let calcCount = 0;
+  let skippedCount = 0;
+
+  for (const r of rows || []) {
+    if (!r) continue;
+    const typ = String(r.CadType || '').toUpperCase();
+    if (typ === 'HARDWARE' || typ === 'OTHER') {
+      nonCadPcs += Math.max(1, Math.ceil(parseQtyPieces(r.QtyText, typ, 3000) || 1));
+      skippedCount++;
+      continue;
+    }
+    const lenMm = Number(r.L) > 0 ? Number(r.L) : 3000;
+    const pcs = Math.max(1, Math.ceil(parseQtyPieces(r.QtyText, typ, lenMm) || 1));
+    const m = estimateRowMetrics(r);
+    if (m) {
+      calcCount++;
+      if (typ.endsWith('_COV')) {
+        coverWtKg += m.totalWtKg;
+      } else {
+        bodyWtKg += m.totalWtKg;
+        // Rough attached-cover weight estimate when WithCover is requested on a body line
+        if (r.WithCover) {
+          const covTh = Number(r.CoverTH) > 0 ? Number(r.CoverTH) : (Number(r.W1) >= 400 ? 1.5 : 1.25);
+          const covTyp = typ === 'ST' || typ === 'SD' || typ === 'LADDER' ? 'SC_COV' : (typ + '_COV');
+          const covCalc = calculateCadItem({
+            typ: covTyp,
+            line: r.LineType || 'TRAY',
+            w1: Number(r.W1) || 0,
+            w2: Number(r.W2) || 0,
+            w3: Number(r.W3) || 0,
+            h: Number(r.H) || 0,
+            th: covTh,
+            L: lenMm,
+            R: Number(r.R) || 200,
+            ang: Number(r.Angle) || 90,
+            fin: r.Finish || 'HDG50',
+            qty: pcs
+          });
+          if (covCalc && covCalc.totalWtKg > 0) coverWtKg += covCalc.totalWtKg;
+        }
+      }
+    } else {
+      skippedCount++;
+    }
+
+    if (typ.endsWith('_COV')) {
+      coverPcs += pcs;
+    } else if (typ === 'ST' || typ === 'SD' || typ === 'LADDER' || typ === 'CCHAN') {
+      straightPcs += pcs;
+      straightMeters += pcs * (lenMm / 1000);
+      if (r.WithCover) coverPcs += pcs;
+    } else {
+      fittingPcs += pcs;
+      if (r.WithCover) coverPcs += pcs;
+    }
+  }
+
+  const totalWtKg = Number((bodyWtKg + coverWtKg).toFixed(1));
+  const totalTons = Number((totalWtKg / 1000).toFixed(2));
+  const straightBundles = straightPcs > 0 ? Math.ceil(straightPcs / 10) : 0; // ~10 lengths / bundle
+  const fittingBoxes = fittingPcs > 0 ? Math.ceil(fittingPcs / 8) : 0; // ~8 fittings / crate or box
+  const estPallets = totalWtKg > 0 ? Math.max(1, Math.ceil(totalWtKg / 500)) : 0; // ~500 kg / pallet estimate
+  const estStraps = (straightBundles * 2) + (fittingBoxes * 2);
+
+  return {
+    hasItems: (rows || []).length > 0,
+    bodyWtKg: Number(bodyWtKg.toFixed(1)),
+    coverWtKg: Number(coverWtKg.toFixed(1)),
+    totalWtKg,
+    totalTons,
+    straightPcs,
+    straightMeters: Number(straightMeters.toFixed(1)),
+    fittingPcs,
+    coverPcs,
+    nonCadPcs,
+    totalPcs: straightPcs + fittingPcs + coverPcs + nonCadPcs,
+    straightBundles,
+    fittingBoxes,
+    estPallets,
+    estStraps,
+    calcCount,
+    skippedCount
+  };
+}
+
+export function buildPackingSummaryText(rows, sourceName) {
+  const p = estimateOrderPacking(rows);
+  if (!p.hasItems) return '';
+  return [
+    `*Packing & Weight Summary — ${sourceName || 'Order'}*`,
+    `Body Weight: ${p.bodyWtKg.toFixed(1)} kg`,
+    `Cover Weight (est.): ${p.coverWtKg.toFixed(1)} kg`,
+    `Total Weight: *${p.totalWtKg.toFixed(1)} kg (${p.totalTons.toFixed(2)} ton)*`,
+    `Pieces: Straight ${p.straightPcs} (${p.straightMeters} m) | Fittings ${p.fittingPcs} | Covers ${p.coverPcs}${p.nonCadPcs ? ' | Hardware ' + p.nonCadPcs : ''}`,
+    `Est. Loading: ${p.straightBundles} bundle(s) | ${p.fittingBoxes} box(es) | ${p.estPallets} pallet(s) | ${p.estStraps} strap(s)`,
+    `(Warehouse loading estimate — verify actual scale weight before dispatch)`
+  ].join('\n');
+}
+
+// ---------------- Privacy-Safe Local Order Usage Insights (No Pricing) ----------------
+export function computeUsageStats(currentRows, historyList = [], templatesList = []) {
+  const pool = [];
+  if (Array.isArray(currentRows) && currentRows.length) pool.push(...currentRows);
+  for (const h of historyList || []) {
+    if (h && Array.isArray(h.rows)) pool.push(...h.rows);
+  }
+  const matched = pool.filter(r => r && (r.Status === 'EXACT MATCH' || r.Status === 'BODY+COV MATCH')).length;
+  const missing = pool.filter(r => r && String(r.Status || '').startsWith('GEN')).length;
+  const review = pool.filter(r => r && ['CHECK DIMS', 'DIFF FINISH', 'DIFF COV TH'].includes(r.Status)).length;
+  const nonCad = pool.filter(r => r && r.Status === 'NON-CAD').length;
+  const totalItems = pool.length;
+  const cadTotal = totalItems - nonCad;
+  const matchRatePct = cadTotal > 0 ? Math.round((matched / cadTotal) * 100) : 0;
+
+  const topOf = keyFn => {
+    const map = new Map();
+    for (const r of pool) {
+      if (!r) continue;
+      const k = String(keyFn(r) || '').trim();
+      if (!k || k === '0') continue;
+      map.set(k, (map.get(k) || 0) + 1);
+    }
+    return [...map.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([label, count]) => ({ label, count }));
+  };
+
+  return {
+    savedOrders: (historyList || []).length,
+    templatesCount: (templatesList || []).length,
+    totalItems,
+    matched,
+    missing,
+    review,
+    nonCad,
+    matchRatePct,
+    topTypes: topOf(r => r.CadType),
+    topFinishes: topOf(r => r.Finish),
+    topWidths: topOf(r => Number(r.W1) > 0 ? `W${fmtNum(r.W1)}` : '')
+  };
+}
+
 // ---------------- WhatsApp Summary & Missing SAP Request (No Pricing) ----------------
 export function buildWhatsAppSummary(rows, sourceName) {
   const safeRows = rows || [];

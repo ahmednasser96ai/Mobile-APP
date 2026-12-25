@@ -1127,6 +1127,11 @@ details.defaults-card[open] .defaults-chev { transform: rotate(180deg); }
   #tab-po { display: block !important; }
   .po-card { break-inside: avoid; box-shadow: none !important; border: 1px solid #999 !important; background: #FFF !important; color: #000 !important; }
   .card { box-shadow: none !important; border: 1px solid #CCC !important; background: #FFF !important; }
+  body.printing-submittal #tab-po,
+  body.printing-submittal #tab-db,
+  body.printing-submittal #tab-calc,
+  body.printing-submittal #tab-admin { display: none !important; }
+  body.printing-submittal #printSubmittalArea { display: block !important; }
 }
 
 /* ---------------- Excel-Parity Faceted Database Search ---------------- */
@@ -1614,15 +1619,164 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
   gap: 12px;
   margin-bottom: 16px;
 }
+@media (max-width: 380px) {
+  .auth-card { padding: 15px 14px; }
+  .auth-head { gap: 8px; }
+  .auth-title { font-size: 16px; white-space: nowrap; }
+  .auth-sub { font-size: 10.5px; }
+  #authEmailWrap label { font-size: 11px; }
+}
 .auth-title {
   margin: 0;
   font-size: 18px;
   font-weight: 800;
+  white-space: nowrap;
 }
 .auth-sub {
   font-size: 12px;
   color: var(--muted);
 }
+
+/* ---------------- v5.1.0 Packing, Templates, Insights, Audit Log & Submittal ---------------- */
+.pack-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+  margin-bottom: 8px;
+}
+@media (min-width: 560px) {
+  .pack-grid { grid-template-columns: repeat(3, 1fr); }
+}
+.tgl-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 9px;
+  cursor: pointer;
+}
+.tgl-row input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--sky);
+  flex-shrink: 0;
+}
+.insight-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+  margin-bottom: 10px;
+}
+@media (min-width: 560px) {
+  .insight-grid { grid-template-columns: repeat(4, 1fr); }
+}
+.insight-tile {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 9px;
+  text-align: center;
+}
+.insight-tile .k { font-size: 10.5px; color: var(--muted); font-weight: 700; }
+.insight-tile .v { font-family: var(--mono); font-size: 17px; font-weight: 900; color: var(--text); margin-top: 2px; }
+.insight-tile.ok .v { color: var(--green); }
+.insight-tile.miss .v { color: var(--sky); }
+.insight-bars { display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; }
+.insight-bar-lbl { font-weight: 800; color: var(--text-secondary); margin-top: 4px; font-size: 11px; }
+.insight-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.insight-chip {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+.insight-chip b { color: var(--sky); font-family: var(--mono); }
+.audit-log-row {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  margin-bottom: 7px;
+  background: var(--bg);
+  font-size: 12px;
+}
+.audit-log-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  margin-bottom: 2px;
+}
+.audit-log-sub { font-size: 11px; color: var(--muted); line-height: 1.4; }
+.tpl-row {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  margin-bottom: 8px;
+  background: var(--bg);
+}
+.tpl-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 13px;
+}
+.tpl-meta { font-size: 11px; color: var(--muted); margin: 3px 0 7px; }
+.tpl-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.print-only-submittal { display: none; }
+.submittal-doc {
+  background: #FFFFFF;
+  color: #0F172A;
+  padding: 18px;
+  font-family: Arial, sans-serif;
+  direction: ltr;
+}
+.submittal-hdr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 3px solid #0F172A;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+}
+.submittal-brand { display: flex; align-items: center; gap: 10px; }
+.submittal-meta {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px 14px;
+  font-size: 12px;
+  background: #F8FAFC;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+.submittal-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 10.5px;
+  margin-bottom: 12px;
+}
+.submittal-tbl th, .submittal-tbl td {
+  border: 1px solid #94A3B8;
+  padding: 5px 6px;
+  text-align: left;
+}
+.submittal-tbl th { background: #E2E8F0; font-weight: 800; }
+.submittal-sigs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-top: 22px;
+  font-size: 11px;
+}
+.submittal-sig-box { border-top: 1px solid #334155; padding-top: 5px; text-align: center; }
 .auth-msg {
   font-size: 12.5px;
   padding: 8px 10px;

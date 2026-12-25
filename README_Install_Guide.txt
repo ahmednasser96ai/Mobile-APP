@@ -1,22 +1,20 @@
-kama Mobile APP v5.0.0 (100% Free Spark Plan — No Credit Card / No IT Needed)
+kama Mobile APP v5.1.0 (100% Free Spark Plan — No Credit Card / No IT Needed)
 ==============================================================================
 1. Upload all root files directly to GitHub (ahmednasser96ai/Mobile-APP).
-   - If upgrading from v4.0.0, make sure the new i18n.js file is uploaded too.
-   - NO changes needed in Google Apps Script (your existing live URL stays the same!).
-   - NO changes needed in Firestore Rules if you already published the v4.1.0 rules.
-     (If upgrading from v4.0.0 or older, paste server_setup/firestore.rules into
-      Firebase Console -> Firestore Database -> Rules -> Publish.)
-2. After uploading to GitHub, open the app and tap "Update App / Clear Cache" once.
-3. What's new in v5.0.0:
-   - Redesigned clean, responsive header bar: logo sits neatly beside single-line
-     "kama mobile APP" and "Construction Sector" with zero stacking on mobile.
-   - Smarter Centralized Company SAP DB sync:
-     * New users with no local DB auto-download the Company DB automatically.
-     * Existing users get a toast notification + blue indicator ring on the top
-       DB chip whenever Admin publishes a newer version.
-     * Clearing local DB resets db_cloud_ver so updates appear immediately again.
-   - Fixed Arabic RTL email suffix bidi formatting in login/signup label.
-   - Keeps all v4.1.0 features (zero pricing anywhere, optional recovery email,
-     per-user isolated Cloud Sync, AR/EN RTL, password eye toggles, BOM estimator,
-     Missing SAP Request exporter, 100-order History with status & notes, Spec Guide,
-     Android Share Target, Camera button, Delete button untouched, no yellow Admin notes).
+   - NO changes needed in Google Apps Script (your live OTP URL stays the same!).
+2. OPTIONAL Firestore Rules update (for cross-device Admin-only Audit Log):
+   - Firebase Console -> Firestore Database -> Rules -> paste server_setup/firestore.rules -> Publish.
+   - Note: Everything else (Packing, Submittal PDF, Templates Cloud Sync, Usage Insights,
+     Silent Auto-Sync Company DB) works IMMEDIATELY with your existing v4.1.0 rules!
+3. After uploading to GitHub, open the app and tap "Update App / Clear Cache" once.
+4. What's new in v5.1.0 (ZERO PRICING anywhere):
+   - Packing, Weight & Loading Summary (body kg, cover kg est., tons, bundles, boxes, pallets/straps + copy text).
+   - Technical Submittal Sheet (clean KAMA-branded printable PDF without pricing, with signature block).
+   - Order Templates / Favorites (private per-user local + Cloud Sync, one-tap clone & re-match).
+   - Admin Usage & Matching Insights (privacy-safe: user stats from Firestore + own order breakdown).
+   - Admin Activity Log (records DB publish, role/block/recovery/delete events; Admin-only rule + local fallback).
+   - Silent Auto-Update Company DB (default ON; users can toggle auto-sync off anytime in Database tab).
+   - Replaced browser window.prompt() with clean in-app Edit Order Name & Notes modal (#mdlEditHist).
+   - Fixed 360px auth card title wrapping & email label fit.
+   - Expanded Arabic (AR/EN) translations across PO defaults, KPIs, bulk bar, modals, net mode, and status badges.
+   - Keeps all standing rules: zero pricing, optional recovery email, Delete button untouched, no yellow Admin notes, no desktop PO JSON export.
