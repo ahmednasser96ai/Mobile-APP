@@ -1,0 +1,79 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystoreProps = new Properties()
+def propsPath = System.getenv('KAMA_KEYSTORE_PROPS') ?: '/home/antigravity/.kama-android-keys/keystore.properties'
+def propsFile = new File(propsPath)
+if (propsFile.exists()) {
+    propsFile.withInputStream { keystoreProps.load(it) }
+}
+
+android {
+    namespace 'com.kamamanufacturing.mobileapp'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.kamamanufacturing.mobileapp"
+        minSdk 23
+        targetSdk 35
+        versionCode 600
+        versionName "6.0.0"
+
+        resValue "string", "appName", "kama Mobile APP"
+        resValue "string", "launcherName", "kama Mobile APP"
+        resValue "string", "hostName", "ahmednasser96ai.github.io"
+        resValue "string", "defaultUrl", "https://ahmednasser96ai.github.io/Mobile-APP/"
+        resValue "string", "launchUrl", "https://ahmednasser96ai.github.io/Mobile-APP/"
+        resValue "string", "providerAuthority", "com.kamamanufacturing.mobileapp.fileprovider"
+        resValue "string", "webManifestUrl", "https://ahmednasser96ai.github.io/Mobile-APP/manifest.json"
+        resValue "string", "fullScopeUrl", "https://ahmednasser96ai.github.io/Mobile-APP/"
+        resValue "string", "assetStatements", '[{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "web", "site": "https://ahmednasser96ai.github.io" } }]'
+        resValue "color", "colorPrimary", "#0F172A"
+        resValue "color", "colorPrimaryDark", "#0F172A"
+        resValue "color", "navigationColor", "#0F172A"
+        resValue "color", "navigationColorDark", "#0F172A"
+        resValue "color", "navigationDividerColor", "#0F172A"
+        resValue "color", "navigationDividerColorDark", "#0F172A"
+        resValue "color", "backgroundColor", "#0F172A"
+        resValue "string", "fallbackType", "webview"
+        resValue "bool", "enableNotification", "false"
+        resValue "bool", "enableSiteSettingsShortcut", "false"
+        resValue "string", "orientation", "default"
+    }
+
+    signingConfigs {
+        release {
+            if (propsFile.exists()) {
+                storeFile file(keystoreProps.getProperty('storeFile'))
+                storePassword keystoreProps.getProperty('storePassword')
+                keyAlias keystoreProps.getProperty('keyAlias')
+                keyPassword keystoreProps.getProperty('keyPassword')
+            } else if (System.getenv('KAMA_KEYSTORE_PATH')) {
+                storeFile file(System.getenv('KAMA_KEYSTORE_PATH'))
+                storePassword System.getenv('KAMA_KEYSTORE_PASS')
+                keyAlias System.getenv('KAMA_KEY_ALIAS') ?: 'kama-release'
+                keyPassword System.getenv('KAMA_KEY_PASS') ?: System.getenv('KAMA_KEYSTORE_PASS')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.browser:browser:1.8.0'
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}
