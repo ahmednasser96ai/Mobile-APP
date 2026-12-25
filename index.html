@@ -26,7 +26,7 @@
         <img src="./logo.png" alt="KAMA Logo" width="48" height="48" style="border-radius:10px;">
         <div>
           <h2 class="auth-title">kama mobile APP</h2>
-          <div class="auth-sub">Construction Sector • v3.2.2 • Company Access</div>
+          <div class="auth-sub">Construction Sector • v3.3.0 • Company Access</div>
         </div>
       </div>
 
@@ -53,11 +53,11 @@
 
         <div id="authRecoveryWrap" style="margin-bottom:12px;" hidden>
           <div class="field" style="margin-bottom:6px;">
-            <label for="authRecoveryEmail">Personal Recovery Email (Optional — Recommended)</label>
-            <input type="email" id="authRecoveryEmail" class="mono" placeholder="yourname@gmail.com" autocomplete="email">
+            <label for="authRecoveryEmail">Recovery Email (Required — Gmail)</label>
+            <input type="email" id="authRecoveryEmail" class="mono" placeholder="yourname@gmail.com" autocomplete="email" required>
           </div>
           <div class="auth-hint" style="font-size:11.5px;">
-            Used only if you forget your password — bypasses company Microsoft 365 email filtering so reset links reach you instantly.
+            Required so <b>Forgot Password</b> links always reach you instantly, bypassing company email filtering. Use a personal email (not <b>@kamamanufacturing.com</b>).
           </div>
         </div>
 
@@ -105,7 +105,7 @@
       <div class="brand-txt">
         <h1 class="brand-title">kama mobile APP</h1>
         <div class="brand-sector" style="font-size:11px;opacity:.85">Construction Sector</div>
-        <div class="brand-sub"><span>v3.2.2</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+        <div class="brand-sub"><span>v3.3.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       </div>
     </div>
     <div class="top-right">
@@ -888,6 +888,32 @@
       </div>
 
       <div class="auth-msg" id="accMsg" hidden></div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADMIN SET USER RECOVERY EMAIL -->
+  <div class="modal-bg" id="mdlSetRecovery" role="dialog" aria-modal="true" aria-labelledby="recMdlTitle">
+    <div class="modal-sheet" style="max-width:440px;">
+      <div class="modal-hdr">
+        <div class="modal-title" id="recMdlTitle">📧 Set Recovery Email</div>
+        <button type="button" class="close-x" data-close-modal="mdlSetRecovery" aria-label="Close">✕</button>
+      </div>
+      <div class="auth-hint" style="margin-bottom:12px;">
+        <div><b id="recTargetEmail" class="mono">—</b></div>
+        <div id="recTargetName" class="muted" style="font-size:11.5px; margin-top:2px;"></div>
+      </div>
+      <div class="field" style="margin-bottom:8px;">
+        <label for="recTargetInput">Employee Personal Email (e.g. Gmail)</label>
+        <input type="email" id="recTargetInput" class="mono" placeholder="employee@gmail.com" autocomplete="email">
+      </div>
+      <div class="muted" style="font-size:11.5px; margin-bottom:12px;">
+        Enter a personal email (not <b>@kamamanufacturing.com</b>) so password reset links bypass company email filtering.
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;">
+        <button type="button" class="btn btn-sky btn-full" id="btnSaveUserRecovery">💾 Save Recovery Email</button>
+        <button type="button" class="btn btn-green btn-full" id="btnSaveAndSendUserRecovery">📨 Save &amp; Send Reset Link Now</button>
+      </div>
+      <div class="auth-msg" id="recMsg" hidden></div>
     </div>
   </div>
 

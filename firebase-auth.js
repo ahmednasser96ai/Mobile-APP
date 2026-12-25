@@ -1,9 +1,9 @@
 // ============================================================================
-// KAMA Mobile APP v3.2.2 — Email + Password Auth, Recovery Email & Reset Flow
+// KAMA Mobile APP v3.3.0 — Email + Password Auth, Recovery Email & Reset Flow
 // ============================================================================
 // 100% Free Firebase Spark Plan (No Credit Card / No Blaze / No IT Needed!)
 // - Every user has their own password (protects personal data per user).
-// - Optional Personal Recovery Email (e.g. Gmail) guarantees instant resets
+// - Required Personal Recovery Email (e.g. Gmail) guarantees instant resets
 //   bypassing Microsoft 365 filtering.
 // - Optional FREE Google Apps Script Web App (server_setup/apps-script-reset.gs)
 //   runs under ahmed.nasser96.ai@gmail.com to send real Firebase reset links with
@@ -67,6 +67,12 @@ export function normalizeEmail(email) {
 export function isValidEmailFormat(email) {
   const e = normalizeEmail(email);
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
+}
+
+export function isPersonalRecoveryEmail(email) {
+  const e = normalizeEmail(email);
+  if (!isValidEmailFormat(e)) return false;
+  return !e.endsWith(`@${ALLOWED_DOMAIN}`);
 }
 
 export function isMainAdminEmail(email) {
@@ -310,8 +316,11 @@ export async function signUpCompanyUser(email, password, fullName, recoveryEmail
     throw new Error('Password must be at least 6 characters.');
   }
   const rec = normalizeEmail(recoveryEmail);
-  if (rec && !isValidEmailFormat(rec)) {
-    throw new Error('Please enter a valid personal recovery email (e.g. Gmail) or leave it blank.');
+  if (!isMainAdminEmail(e) && !rec) {
+    throw new Error('Please enter your personal recovery email (e.g. Gmail) so you can always reset your password.');
+  }
+  if (rec && !isPersonalRecoveryEmail(rec)) {
+    throw new Error(`Recovery email must be a personal email (e.g. Gmail), not @${ALLOWED_DOMAIN}.`);
   }
   const cleanName = String(fullName || '').trim() || e.split('@')[0];
   _pendingSignUpProfile = { email: e, name: cleanName, recoveryEmail: rec };
@@ -346,10 +355,23 @@ export async function updateMyRecoveryEmail(recoveryEmail) {
   const user = auth.currentUser;
   if (!user) throw new Error('You must be signed in.');
   const clean = normalizeEmail(recoveryEmail);
-  if (clean && !isValidEmailFormat(clean)) {
-    throw new Error('Please enter a valid recovery email (or leave blank to clear).');
+  if (!isMainAdminEmail(user.email) && !clean) {
+    throw new Error('Please enter a personal recovery email (e.g. Gmail) so you can always reset your password.');
+  }
+  if (clean && !isPersonalRecoveryEmail(clean)) {
+    throw new Error(`Recovery email must be a personal email (e.g. Gmail), not @${ALLOWED_DOMAIN}.`);
   }
   await updateDoc(doc(db, 'users', user.uid), { recoveryEmail: clean });
+  return clean;
+}
+
+export async function updateUserRecoveryEmail(uid, recoveryEmail) {
+  if (!uid) throw new Error('Missing user ID.');
+  const clean = normalizeEmail(recoveryEmail);
+  if (clean && !isPersonalRecoveryEmail(clean)) {
+    throw new Error(`Please enter a valid personal email (e.g. Gmail), not @${ALLOWED_DOMAIN}.`);
+  }
+  await updateDoc(doc(db, 'users', uid), { recoveryEmail: clean });
   return clean;
 }
 

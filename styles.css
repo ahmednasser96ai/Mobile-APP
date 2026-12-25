@@ -1530,6 +1530,11 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
   color: var(--muted);
   line-height: 1.4;
 }
+.rec-missing {
+  color: var(--amber);
+  font-weight: 700;
+}
+[data-theme="dark"] .rec-missing { color: #FCD34D; }
 .user-actions {
   display: flex;
   align-items: center;
