@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.17 — Accessible Dialogs, Loader & Undo Toast
+// KAMA CAD & ERP MOBILE PRO v1.0.18 — Accessible Dialogs, Loader & Undo Toast
 // ============================================================================
 
 let _toastTimer = null;

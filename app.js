@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.17 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v1.0.18 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -14,13 +14,13 @@ import {
 } from './catalog.js';
 import {
   initFirebaseAuth,
+  recheckApprovalStatus,
   signInCompanyUser,
   signUpCompanyUser,
-  resendVerificationEmail,
-  reloadCurrentUser,
   sendCompanyPasswordReset,
   signOutCompanyUser,
   fetchAllRegisteredUsers,
+  setUserApprovedStatus,
   setUserBlockedStatus,
   formatFirebaseError,
   ADMIN_EMAIL
@@ -2558,23 +2558,64 @@ async function loadRegisteredUsers() {
     listEl.innerHTML = users.map(u => {
       const isAdm = String(u.email || '').toLowerCase() === ADMIN_EMAIL;
       const isBlk = Boolean(u.blocked);
+      const isApp = isAdm || Boolean(u.approved);
       const lastDt = u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '—';
-      const badge = isAdm
-        ? '<span class="badge b-ok">ADMIN</span>'
-        : (isBlk ? '<span class="badge b-bad">BLOCKED</span>' : '<span class="badge b-info">USER</span>');
-      const btn = isAdm
-        ? ''
-        : `<button type="button" class="btn btn-sm ${isBlk ? 'btn-green' : 'btn-red'}" data-user-toggle="${escHtml(u.uid)}" data-blocked="${isBlk ? '1' : '0'}">${isBlk ? 'Unblock' : 'Block'}</button>`;
+      let badge = '<span class="badge b-info">USER</span>';
+      if (isAdm) badge = '<span class="badge b-ok">ADMIN</span>';
+      else if (isBlk) badge = '<span class="badge b-bad">BLOCKED</span>';
+      else if (!isApp) badge = '<span class="badge b-warn">PENDING</span>';
+
+      let actions = '';
+      if (!isAdm) {
+        if (!isApp && !isBlk) {
+          actions = `<button type="button" class="btn btn-sm btn-green" data-user-approve="${escHtml(u.uid)}">✅ Approve</button>`;
+        } else {
+          actions = `<button type="button" class="btn btn-sm ${isBlk ? 'btn-green' : 'btn-red'}" data-user-toggle="${escHtml(u.uid)}" data-blocked="${isBlk ? '1' : '0'}">${isBlk ? 'Unblock' : 'Block'}</button>`;
+        }
+      }
       return `<div class="user-row ${isBlk ? 'blocked' : ''}">
         <div class="user-meta">
           <div class="user-email">${escHtml(u.email || '')} ${badge}</div>
           <div class="user-sub">${escHtml(u.name || '')} • Last login: ${escHtml(lastDt)}</div>
         </div>
-        ${btn}
+        ${actions}
       </div>`;
     }).join('');
   } catch (err) {
     listEl.innerHTML = `<div class="muted" style="padding:8px;">${escHtml(formatFirebaseError(err))}</div>`;
+  }
+}
+
+function applyAuthStateUi(state) {
+  const overlay = $('authOverlay');
+  const formView = $('authFormView');
+  const pendingView = $('authPendingView');
+  const signOutBtn = $('btnSignOut');
+
+  if (state.status === 'authenticated') {
+    overlay.hidden = true;
+    signOutBtn.hidden = false;
+    signOutBtn.title = `Sign out (${state.user.email})`;
+    applyAdminVisibility(state.isAdmin);
+    if (state.isAdmin) {
+      loadRegisteredUsers();
+    }
+    return;
+  }
+
+  applyAdminVisibility(false);
+  signOutBtn.hidden = true;
+  overlay.hidden = false;
+
+  if (state.status === 'pending') {
+    formView.hidden = true;
+    pendingView.hidden = false;
+    $('lblPendingEmail').textContent = state.user ? state.user.email : '';
+    if (state.error) setAuthMsg(state.error, false, 'authPendingMsg');
+  } else {
+    pendingView.hidden = true;
+    formView.hidden = false;
+    if (state.error) setAuthMsg(state.error, false, 'authMsg');
   }
 }
 
@@ -2601,7 +2642,6 @@ function setupAuthGate() {
     try {
       if (_authMode === 'up') {
         await signUpCompanyUser(email, pass, name);
-        setAuthMsg('Account created! Please check your email to verify.', true);
       } else {
         await signInCompanyUser(email, pass);
       }
@@ -2623,31 +2663,23 @@ function setupAuthGate() {
     }
   });
 
-  $('btnAuthResend').addEventListener('click', async () => {
-    setAuthMsg('', false, 'authVerifyMsg');
+  $('btnAuthCheckApproval').addEventListener('click', async () => {
+    setAuthMsg('', false, 'authPendingMsg');
+    $('btnAuthCheckApproval').disabled = true;
     try {
-      await resendVerificationEmail();
-      setAuthMsg('Verification email resent ✓', true, 'authVerifyMsg');
-    } catch (err) {
-      setAuthMsg(formatFirebaseError(err), false, 'authVerifyMsg');
-    }
-  });
-
-  $('btnAuthCheckVerify').addEventListener('click', async () => {
-    setAuthMsg('', false, 'authVerifyMsg');
-    try {
-      const u = await reloadCurrentUser();
-      if (u && u.emailVerified) {
-        window.location.reload();
-      } else {
-        setAuthMsg('Email is not verified yet. Please click the link in your inbox first.', false, 'authVerifyMsg');
+      const state = await recheckApprovalStatus();
+      applyAuthStateUi(state);
+      if (state.status === 'pending') {
+        setAuthMsg('Still waiting for Admin approval. Please try again shortly.', false, 'authPendingMsg');
       }
     } catch (err) {
-      setAuthMsg(formatFirebaseError(err), false, 'authVerifyMsg');
+      setAuthMsg(formatFirebaseError(err), false, 'authPendingMsg');
+    } finally {
+      $('btnAuthCheckApproval').disabled = false;
     }
   });
 
-  $('btnAuthVerifyOut').addEventListener('click', () => signOutCompanyUser());
+  $('btnAuthPendingOut').addEventListener('click', () => signOutCompanyUser());
 
   $('btnSignOut').addEventListener('click', async () => {
     const ok = await appConfirm('Sign out of kama Mobile APP?', { title: 'Sign Out', confirmText: 'Sign Out', cancelText: 'Cancel' });
@@ -2657,52 +2689,36 @@ function setupAuthGate() {
   $('btnRefreshUsers').addEventListener('click', () => loadRegisteredUsers());
 
   $('usersList').addEventListener('click', async e => {
-    const btn = e.target.closest('[data-user-toggle]');
-    if (!btn) return;
-    const uid = btn.dataset.userToggle;
-    const currentlyBlocked = btn.dataset.blocked === '1';
-    btn.disabled = true;
+    const appBtn = e.target.closest('[data-user-approve]');
+    if (appBtn) {
+      const uid = appBtn.dataset.userApprove;
+      appBtn.disabled = true;
+      try {
+        await setUserApprovedStatus(uid, true);
+        showToast('User approved ✓');
+        await loadRegisteredUsers();
+      } catch (err) {
+        showToast(formatFirebaseError(err));
+        appBtn.disabled = false;
+      }
+      return;
+    }
+    const blkBtn = e.target.closest('[data-user-toggle]');
+    if (!blkBtn) return;
+    const uid = blkBtn.dataset.userToggle;
+    const currentlyBlocked = blkBtn.dataset.blocked === '1';
+    blkBtn.disabled = true;
     try {
       await setUserBlockedStatus(uid, !currentlyBlocked);
       showToast(currentlyBlocked ? 'User unblocked ✓' : 'User blocked ✓');
       await loadRegisteredUsers();
     } catch (err) {
       showToast(formatFirebaseError(err));
-      btn.disabled = false;
+      blkBtn.disabled = false;
     }
   });
 
-  initFirebaseAuth(state => {
-    const overlay = $('authOverlay');
-    const formView = $('authFormView');
-    const verifyView = $('authVerifyView');
-    const signOutBtn = $('btnSignOut');
-
-    if (state.status === 'authenticated') {
-      overlay.hidden = true;
-      signOutBtn.hidden = false;
-      signOutBtn.title = `Sign out (${state.user.email})`;
-      applyAdminVisibility(state.isAdmin);
-      if (state.isAdmin) {
-        loadRegisteredUsers();
-      }
-      return;
-    }
-
-    applyAdminVisibility(false);
-    signOutBtn.hidden = true;
-    overlay.hidden = false;
-
-    if (state.status === 'unverified') {
-      formView.hidden = true;
-      verifyView.hidden = false;
-      $('lblVerifyEmail').textContent = state.user ? state.user.email : '';
-    } else {
-      verifyView.hidden = true;
-      formView.hidden = false;
-      if (state.error) setAuthMsg(state.error, false);
-    }
-  });
+  initFirebaseAuth(state => applyAuthStateUi(state));
 }
 
 async function init() {

@@ -54,18 +54,15 @@
         <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot">Forgot Password?</button>
       </div>
 
-      <!-- EMAIL VERIFICATION PENDING VIEW -->
-      <div id="authVerifyView" hidden>
+      <!-- PENDING ADMIN APPROVAL VIEW -->
+      <div id="authPendingView" hidden>
         <div class="sec-note" style="margin-bottom:12px;">
-          📧 A verification link has been sent to <b id="lblVerifyEmail"></b>.<br>
-          Please open your company email, click the verification link, then tap <b>I Verified — Continue</b>.
+          ⏳ Your account (<b id="lblPendingEmail"></b>) is <b>pending Admin approval</b>.<br>
+          Once the administrator approves your account, tap <b>Check Approval Status</b> to enter.
         </div>
-        <div class="auth-msg" id="authVerifyMsg" hidden></div>
-        <button type="button" class="btn btn-green btn-full" id="btnAuthCheckVerify" style="margin-bottom:8px;">✅ I Verified — Continue</button>
-        <div class="btn-row">
-          <button type="button" class="btn btn-sm btn-sky" id="btnAuthResend" style="flex:1;">🔄 Resend Email</button>
-          <button type="button" class="btn btn-sm btn-red" id="btnAuthVerifyOut" style="flex:1;">Sign Out</button>
-        </div>
+        <div class="auth-msg" id="authPendingMsg" hidden></div>
+        <button type="button" class="btn btn-green btn-full" id="btnAuthCheckApproval" style="margin-bottom:8px;">🔄 Check Approval Status</button>
+        <button type="button" class="btn btn-sm btn-red btn-full" id="btnAuthPendingOut">Sign Out</button>
       </div>
     </div>
   </div>
@@ -86,7 +83,7 @@
       <div class="brand-txt">
         <h1 class="brand-title">kama mobile APP</h1>
         <div class="brand-sector" style="font-size:11px;opacity:.85">Construction Sector</div>
-        <div class="brand-sub"><span>v1.0.17</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+        <div class="brand-sub"><span>v1.0.18</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       </div>
     </div>
     <div class="top-right">

@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.0.17 — Firebase Authentication & Firestore User Registry
+// KAMA Mobile APP v1.0.18 — Firebase Auth & Admin Approval User Registry
 // ============================================================================
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {
@@ -8,7 +8,6 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
-  sendEmailVerification,
   sendPasswordResetEmail,
   signOut
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
@@ -69,51 +68,75 @@ export function formatFirebaseError(err) {
     return 'Network error. Please check your internet connection.';
   }
   if (code.includes('permission-denied')) {
-    return 'Permission denied by Firestore Rules. Please verify your Firebase Rules.';
+    return 'Permission denied by Firestore Rules. Please publish the updated Rules in Firebase.';
   }
   return (err && err.message) ? err.message : 'Authentication error.';
 }
 
+async function evaluateCurrentUser(user) {
+  if (!user) {
+    return { status: 'signed_out', user: null, isAdmin: false, blocked: false };
+  }
+  const email = normalizeEmail(user.email);
+  if (!isCompanyEmail(email)) {
+    try { await signOut(auth); } catch {}
+    return { status: 'signed_out', user: null, isAdmin: false, blocked: false, error: `Only @${ALLOWED_DOMAIN} emails are allowed.` };
+  }
+
+  const adminFlag = isAdminEmail(email);
+  let approved = adminFlag;
+  let blocked = false;
+
+  try {
+    const profile = await syncUserProfileToFirestore(user);
+    approved = adminFlag ? true : Boolean(profile && profile.approved);
+    blocked = adminFlag ? false : Boolean(profile && profile.blocked);
+  } catch (err) {
+    // If offline on a previously approved device, allow admin or cached session
+    if (adminFlag) {
+      approved = true;
+      blocked = false;
+    } else {
+      const cachedOk = localStorage.getItem('kama_approved_uid') === user.uid;
+      if (cachedOk) {
+        approved = true;
+      } else {
+        return { status: 'pending', user, isAdmin: false, blocked: false, error: formatFirebaseError(err) };
+      }
+    }
+  }
+
+  if (blocked && !adminFlag) {
+    localStorage.removeItem('kama_approved_uid');
+    try { await signOut(auth); } catch {}
+    return { status: 'signed_out', user: null, isAdmin: false, blocked: true, error: 'Your account has been suspended by the administrator.' };
+  }
+
+  if (!approved && !adminFlag) {
+    localStorage.removeItem('kama_approved_uid');
+    return { status: 'pending', user, isAdmin: false, blocked: false };
+  }
+
+  localStorage.setItem('kama_approved_uid', user.uid);
+  return { status: 'authenticated', user, isAdmin: adminFlag, blocked: false };
+}
+
 export function initFirebaseAuth(callback) {
   return onAuthStateChanged(auth, async user => {
-    if (!user) {
-      callback({ status: 'signed_out', user: null, isAdmin: false, blocked: false });
-      return;
-    }
-    const email = normalizeEmail(user.email);
-    if (!isCompanyEmail(email)) {
-      try { await signOut(auth); } catch {}
-      callback({ status: 'signed_out', user: null, isAdmin: false, blocked: false, error: `Only @${ALLOWED_DOMAIN} emails are allowed.` });
-      return;
-    }
-    if (!user.emailVerified) {
-      callback({ status: 'unverified', user, isAdmin: false, blocked: false });
-      return;
-    }
-
-    const adminFlag = isAdminEmail(email);
-    let blocked = false;
-    try {
-      const profile = await syncUserProfileToFirestore(user);
-      blocked = Boolean(profile && profile.blocked);
-    } catch {
-      // Offline or Firestore rules not yet published — allow cached session
-    }
-
-    if (blocked && !adminFlag) {
-      try { await signOut(auth); } catch {}
-      callback({ status: 'signed_out', user: null, isAdmin: false, blocked: true, error: 'Your account has been suspended by the administrator.' });
-      return;
-    }
-
-    callback({ status: 'authenticated', user, isAdmin: adminFlag, blocked: false });
+    const state = await evaluateCurrentUser(user);
+    callback(state);
   });
 }
 
+export async function recheckApprovalStatus() {
+  return evaluateCurrentUser(auth.currentUser);
+}
+
 export async function syncUserProfileToFirestore(user) {
-  if (!user || !user.uid) return { blocked: false };
+  if (!user || !user.uid) return { approved: false, blocked: false };
   const email = normalizeEmail(user.email);
-  const role = isAdminEmail(email) ? 'ADMIN' : 'USER';
+  const adminFlag = isAdminEmail(email);
+  const role = adminFlag ? 'ADMIN' : 'USER';
   const ref = doc(db, 'users', user.uid);
   const nowIso = new Date().toISOString();
   const snap = await getDoc(ref);
@@ -122,22 +145,26 @@ export async function syncUserProfileToFirestore(user) {
     const updatePayload = {
       email,
       name: user.displayName || data.name || email.split('@')[0],
-      emailVerified: Boolean(user.emailVerified),
       lastLoginAt: nowIso
     };
     await updateDoc(ref, updatePayload);
-    return { blocked: Boolean(data.blocked), role: data.role || role };
+    return {
+      approved: adminFlag ? true : Boolean(data.approved),
+      blocked: adminFlag ? false : Boolean(data.blocked),
+      role: data.role || role
+    };
   } else {
+    const initialApproved = adminFlag;
     await setDoc(ref, {
       email,
       name: user.displayName || email.split('@')[0],
       role,
+      approved: initialApproved,
       blocked: false,
-      emailVerified: Boolean(user.emailVerified),
       createdAt: nowIso,
       lastLoginAt: nowIso
     });
-    return { blocked: false, role };
+    return { approved: initialApproved, blocked: false, role };
   }
 }
 
@@ -163,21 +190,7 @@ export async function signUpCompanyUser(email, password, fullName) {
   try {
     await updateProfile(cred.user, { displayName: cleanName });
   } catch {}
-  try {
-    await sendEmailVerification(cred.user);
-  } catch {}
   return cred.user;
-}
-
-export async function resendVerificationEmail() {
-  if (!auth.currentUser) throw new Error('No active user.');
-  await sendEmailVerification(auth.currentUser);
-}
-
-export async function reloadCurrentUser() {
-  if (!auth.currentUser) return null;
-  await auth.currentUser.reload();
-  return auth.currentUser;
 }
 
 export async function sendCompanyPasswordReset(email) {
@@ -189,6 +202,7 @@ export async function sendCompanyPasswordReset(email) {
 }
 
 export async function signOutCompanyUser() {
+  localStorage.removeItem('kama_approved_uid');
   await signOut(auth);
 }
 
@@ -198,8 +212,19 @@ export async function fetchAllRegisteredUsers() {
   snap.forEach(d => {
     list.push({ uid: d.id, ...(d.data() || {}) });
   });
-  list.sort((a, b) => String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || '')));
+  // Sort: Pending first, then Admin, then most recent login
+  list.sort((a, b) => {
+    const aPend = !a.approved && String(a.email || '').toLowerCase() !== ADMIN_EMAIL ? 0 : 1;
+    const bPend = !b.approved && String(b.email || '').toLowerCase() !== ADMIN_EMAIL ? 0 : 1;
+    if (aPend !== bPend) return aPend - bPend;
+    return String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || ''));
+  });
   return list;
+}
+
+export async function setUserApprovedStatus(uid, approved) {
+  const ref = doc(db, 'users', uid);
+  await updateDoc(ref, { approved: Boolean(approved), blocked: false });
 }
 
 export async function setUserBlockedStatus(uid, blocked) {

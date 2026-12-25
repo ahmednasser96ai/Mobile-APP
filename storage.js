@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.17 — Cached IndexedDB, History & Prefs Storage
+// KAMA CAD & ERP MOBILE PRO v1.0.18 — Cached IndexedDB, History & Prefs Storage
 // ============================================================================
 import { DEFAULT_PREFS, DEFAULT_GIST_CONFIG } from './catalog.js';
 
