@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.16 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v1.0.17 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -305,6 +305,7 @@ function closeTopModal(fromPop = false) {
 
 function applyAdminVisibility(unlocked) {
   const on = Boolean(unlocked);
+  STATE.isAdminUnlocked = on;
   const navAdmin = $('navAdmin');
   const bottomNav = $('bottomNav');
   if (navAdmin) navAdmin.hidden = !on;
@@ -314,20 +315,10 @@ function applyAdminVisibility(unlocked) {
   }
 }
 
-function setAdminUnlocked(unlocked, notify = true) {
-  STATE.prefs.adminUnlocked = Boolean(unlocked);
-  savePrefs(STATE.prefs);
-  applyAdminVisibility(false);
-  setupAuthGate();
-  if (notify) {
-    showToast(STATE.prefs.adminUnlocked ? '🔓 Admin Gist tab enabled' : '🔒 Admin Gist tab hidden');
-  }
-}
-
 function switchTab(id) {
   const validTabs = ['po', 'db', 'calc', 'admin'];
   if (!validTabs.includes(id)) id = 'po';
-  if (id === 'admin' && !STATE.prefs.adminUnlocked) {
+  if (id === 'admin' && !STATE.isAdminUnlocked) {
     setAdminUnlocked(true, false);
   }
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
@@ -2717,7 +2708,8 @@ function setupAuthGate() {
 async function init() {
   applyTheme(STATE.prefs.theme);
   populateCatalogControls();
-  applyAdminVisibility(STATE.prefs.adminUnlocked);
+  applyAdminVisibility(false);
+  setupAuthGate();
 
   // Restore user preferences
   $('defFin').value = STATE.prefs.defFin || 'HDG50';

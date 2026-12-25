@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.0.16 — Firebase Authentication & Firestore User Registry
+// KAMA Mobile APP v1.0.17 — Firebase Authentication & Firestore User Registry
 // ============================================================================
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {
