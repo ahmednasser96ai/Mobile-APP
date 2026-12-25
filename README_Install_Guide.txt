@@ -1,8 +1,7 @@
-kama Mobile APP v1.0.15 (Flat Phone-Ready Structure)
-====================================================
-1. Upload all files directly to your GitHub repository root (no subfolders needed).
-2. What's New in v1.0.15:
-   - [Vertical Pasted-Table Parser] Supports orders copied one-column-per-line from WhatsApp/PDF.
-   - [Selective OCR for Mixed PDFs] Automatically runs OCR on unread/scanned pages in mixed PDFs and merges their items.
-   - [Batch Multi-File Import] Select multiple order images or PDFs at once and merge them into a single order.
-   - [Smooth Live Totals] Updating Qty or Unit Price refreshes Subtotal + 14% VAT & Weight live without re-rendering cards or closing the mobile keyboard.
+kama Mobile APP v1.0.16 (Firebase Company Auth + Flat Phone-Ready Structure)
+============================================================================
+1. Upload all 21 files directly to your GitHub repository root (no subfolders needed).
+2. What's New in v1.0.16:
+   - [Company Login & Sign Up] Restricted strictly to @kamamanufacturing.com emails via Firebase Auth with Email Verification & Password Reset.
+   - [Admin-Only Access] Only anaser@kamamanufacturing.com can see the Admin tab (5-tap logo trick removed).
+   - [Auto User Registry] Every employee who signs up appears automatically in Admin -> Registered Mobile Users with Block/Unblock control.

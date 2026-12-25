@@ -15,7 +15,62 @@
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
   <!-- Heavy vendor libs (SheetJS & PDF.js) are lazy-loaded on demand via js/vendor-loader.js for instant startup -->
-  <script type="module" src="./app.js"></script>
+    <!-- AUTH GATE OVERLAY (Firebase Company Login) -->
+  <div class="auth-overlay" id="authOverlay">
+    <div class="auth-card">
+      <div class="auth-head">
+        <img src="./logo.png" alt="KAMA Logo" width="48" height="48" style="border-radius:10px;">
+        <div>
+          <h2 class="auth-title">kama mobile APP</h2>
+          <div class="auth-sub">Construction Sector • Company Access</div>
+        </div>
+      </div>
+
+      <!-- SIGN IN / SIGN UP VIEW -->
+      <div id="authFormView">
+        <div class="seg-group" style="margin-bottom:14px;">
+          <button type="button" class="seg-btn active" id="btnAuthModeIn">Sign In</button>
+          <button type="button" class="seg-btn" id="btnAuthModeUp">Create Account</button>
+        </div>
+
+        <div class="field" id="authNameWrap" style="margin-bottom:10px;" hidden>
+          <label for="authName">Full Name</label>
+          <input type="text" id="authName" placeholder="e.g. Mohamed Ali" autocomplete="name">
+        </div>
+
+        <div class="field" style="margin-bottom:10px;">
+          <label for="authEmail">Company Email (@kamamanufacturing.com)</label>
+          <input type="email" id="authEmail" class="mono" placeholder="name@kamamanufacturing.com" autocomplete="email">
+        </div>
+
+        <div class="field" style="margin-bottom:12px;">
+          <label for="authPass">Password</label>
+          <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password">
+        </div>
+
+        <div class="auth-msg" id="authMsg" hidden></div>
+
+        <button type="button" class="btn btn-blue btn-full" id="btnAuthSubmit" style="margin-bottom:8px;">Sign In</button>
+        <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot">Forgot Password?</button>
+      </div>
+
+      <!-- EMAIL VERIFICATION PENDING VIEW -->
+      <div id="authVerifyView" hidden>
+        <div class="sec-note" style="margin-bottom:12px;">
+          📧 A verification link has been sent to <b id="lblVerifyEmail"></b>.<br>
+          Please open your company email, click the verification link, then tap <b>I Verified — Continue</b>.
+        </div>
+        <div class="auth-msg" id="authVerifyMsg" hidden></div>
+        <button type="button" class="btn btn-green btn-full" id="btnAuthCheckVerify" style="margin-bottom:8px;">✅ I Verified — Continue</button>
+        <div class="btn-row">
+          <button type="button" class="btn btn-sm btn-sky" id="btnAuthResend" style="flex:1;">🔄 Resend Email</button>
+          <button type="button" class="btn btn-sm btn-red" id="btnAuthVerifyOut" style="flex:1;">Sign Out</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script type="module" src="./app.js"></script>
 </head>
 <body>
 
@@ -31,10 +86,11 @@
       <div class="brand-txt">
         <h1 class="brand-title">kama mobile APP</h1>
         <div class="brand-sector" style="font-size:11px;opacity:.85">Construction Sector</div>
-        <div class="brand-sub"><span>v1.0.15</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+        <div class="brand-sub"><span>v1.0.16</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       </div>
     </div>
     <div class="top-right">
+      <button type="button" class="icon-btn" id="btnSignOut" aria-label="Sign out" title="Sign out" hidden>🚪</button>
       <button type="button" class="icon-btn" id="btnTheme" aria-label="Toggle dark/light theme" title="Toggle theme">🌙</button>
       <button type="button" class="db-chip" id="btnTopDb" aria-label="Database status">
         <span class="db-dot" aria-hidden="true"></span>
@@ -443,10 +499,20 @@
     <section id="tab-admin" class="tab-panel" role="tabpanel" aria-labelledby="navAdmin">
       <div class="card">
         <div class="card-title">
-          <span>🔐 Device &amp; Access Control (GitHub Gist)</span>
+          <span>👥 Registered Mobile Users (<span id="lblUsersCnt">0</span>)</span>
+          <button type="button" class="btn btn-sm btn-sky" id="btnRefreshUsers">🔄 Refresh</button>
+        </div>
+        <div class="sec-note" style="margin-bottom:8px;">
+          Every employee who signs up with <b>@kamamanufacturing.com</b> appears here automatically. Only <b>anaser@kamamanufacturing.com</b> can view or manage this list.
+        </div>
+        <div id="usersList"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>🔐 Desktop Access Control (GitHub Gist)</span>
           <div class="btn-row">
             <button type="button" class="btn btn-sm btn-sky" id="btnGistFetch">🔄 Fetch Gist</button>
-            <button type="button" class="btn btn-sm btn-red" id="btnLockAdmin" title="Hide Admin tab">🔒 Hide</button>
           </div>
         </div>
         <div class="sec-note">

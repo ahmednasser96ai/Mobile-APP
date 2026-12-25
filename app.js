@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.15 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v1.0.16 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -12,6 +12,19 @@ import {
   ANGLE_KINDS,
   LENGTH_KINDS
 } from './catalog.js';
+import {
+  initFirebaseAuth,
+  signInCompanyUser,
+  signUpCompanyUser,
+  resendVerificationEmail,
+  reloadCurrentUser,
+  sendCompanyPasswordReset,
+  signOutCompanyUser,
+  fetchAllRegisteredUsers,
+  setUserBlockedStatus,
+  formatFirebaseError,
+  ADMIN_EMAIL
+} from './firebase-auth.js';
 import {
   escHtml,
   parseNum,
@@ -304,7 +317,8 @@ function applyAdminVisibility(unlocked) {
 function setAdminUnlocked(unlocked, notify = true) {
   STATE.prefs.adminUnlocked = Boolean(unlocked);
   savePrefs(STATE.prefs);
-  applyAdminVisibility(STATE.prefs.adminUnlocked);
+  applyAdminVisibility(false);
+  setupAuthGate();
   if (notify) {
     showToast(STATE.prefs.adminUnlocked ? '🔓 Admin Gist tab enabled' : '🔒 Admin Gist tab hidden');
   }
@@ -2049,19 +2063,7 @@ function bindEvents() {
   // Header & Banners
   $('btnTheme').addEventListener('click', toggleTheme);
   $('btnTopDb').addEventListener('click', () => switchTab('db'));
-  $('brandLogoTrigger').addEventListener('click', () => {
-    _logoTapCount++;
-    clearTimeout(_logoTapTimer);
-    _logoTapTimer = setTimeout(() => { _logoTapCount = 0; }, 2200);
-    if (_logoTapCount >= 5) {
-      _logoTapCount = 0;
-      const next = !STATE.prefs.adminUnlocked;
-      setAdminUnlocked(next, true);
-      if (next) switchTab('admin');
-    }
-  });
-  $('btnLockAdmin').addEventListener('click', () => setAdminUnlocked(false, true));
-  $('btnPwaInstall').addEventListener('click', async () => {
+    $('btnPwaInstall').addEventListener('click', async () => {
     if (!STATE.deferredPrompt) return;
     STATE.deferredPrompt.prompt();
     await STATE.deferredPrompt.userChoice;
@@ -2530,6 +2532,186 @@ function setupServiceWorker() {
       });
     });
   }).catch(() => {});
+}
+
+
+// ==================== FIREBASE AUTH GATE & ADMIN USERS ====================
+let _authMode = 'in'; // 'in' | 'up'
+
+function setAuthMsg(text, isOk = false, targetId = 'authMsg') {
+  const el = $(targetId);
+  if (!el) return;
+  if (!text) {
+    el.hidden = true;
+    el.textContent = '';
+    el.classList.remove('ok');
+    return;
+  }
+  el.textContent = text;
+  el.classList.toggle('ok', Boolean(isOk));
+  el.hidden = false;
+}
+
+async function loadRegisteredUsers() {
+  const listEl = $('usersList');
+  const cntEl = $('lblUsersCnt');
+  if (!listEl) return;
+  listEl.innerHTML = '<div class="muted" style="padding:8px;">Loading users...</div>';
+  try {
+    const users = await fetchAllRegisteredUsers();
+    if (cntEl) cntEl.textContent = String(users.length);
+    if (users.length === 0) {
+      listEl.innerHTML = '<div class="muted" style="padding:8px;">No registered users yet.</div>';
+      return;
+    }
+    listEl.innerHTML = users.map(u => {
+      const isAdm = String(u.email || '').toLowerCase() === ADMIN_EMAIL;
+      const isBlk = Boolean(u.blocked);
+      const lastDt = u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '—';
+      const badge = isAdm
+        ? '<span class="badge b-ok">ADMIN</span>'
+        : (isBlk ? '<span class="badge b-bad">BLOCKED</span>' : '<span class="badge b-info">USER</span>');
+      const btn = isAdm
+        ? ''
+        : `<button type="button" class="btn btn-sm ${isBlk ? 'btn-green' : 'btn-red'}" data-user-toggle="${escHtml(u.uid)}" data-blocked="${isBlk ? '1' : '0'}">${isBlk ? 'Unblock' : 'Block'}</button>`;
+      return `<div class="user-row ${isBlk ? 'blocked' : ''}">
+        <div class="user-meta">
+          <div class="user-email">${escHtml(u.email || '')} ${badge}</div>
+          <div class="user-sub">${escHtml(u.name || '')} • Last login: ${escHtml(lastDt)}</div>
+        </div>
+        ${btn}
+      </div>`;
+    }).join('');
+  } catch (err) {
+    listEl.innerHTML = `<div class="muted" style="padding:8px;">${escHtml(formatFirebaseError(err))}</div>`;
+  }
+}
+
+function setupAuthGate() {
+  const setMode = mode => {
+    _authMode = mode;
+    $('btnAuthModeIn').classList.toggle('active', mode === 'in');
+    $('btnAuthModeUp').classList.toggle('active', mode === 'up');
+    $('authNameWrap').hidden = (mode !== 'up');
+    $('btnAuthSubmit').textContent = (mode === 'up') ? 'Create Company Account' : 'Sign In';
+    $('btnAuthForgot').hidden = (mode === 'up');
+    setAuthMsg('');
+  };
+
+  $('btnAuthModeIn').addEventListener('click', () => setMode('in'));
+  $('btnAuthModeUp').addEventListener('click', () => setMode('up'));
+
+  $('btnAuthSubmit').addEventListener('click', async () => {
+    const email = $('authEmail').value.trim();
+    const pass = $('authPass').value;
+    const name = $('authName').value.trim();
+    setAuthMsg('');
+    $('btnAuthSubmit').disabled = true;
+    try {
+      if (_authMode === 'up') {
+        await signUpCompanyUser(email, pass, name);
+        setAuthMsg('Account created! Please check your email to verify.', true);
+      } else {
+        await signInCompanyUser(email, pass);
+      }
+    } catch (err) {
+      setAuthMsg(formatFirebaseError(err), false);
+    } finally {
+      $('btnAuthSubmit').disabled = false;
+    }
+  });
+
+  $('btnAuthForgot').addEventListener('click', async () => {
+    const email = $('authEmail').value.trim();
+    setAuthMsg('');
+    try {
+      await sendCompanyPasswordReset(email);
+      setAuthMsg('Password reset link sent to your company email ✓', true);
+    } catch (err) {
+      setAuthMsg(formatFirebaseError(err), false);
+    }
+  });
+
+  $('btnAuthResend').addEventListener('click', async () => {
+    setAuthMsg('', false, 'authVerifyMsg');
+    try {
+      await resendVerificationEmail();
+      setAuthMsg('Verification email resent ✓', true, 'authVerifyMsg');
+    } catch (err) {
+      setAuthMsg(formatFirebaseError(err), false, 'authVerifyMsg');
+    }
+  });
+
+  $('btnAuthCheckVerify').addEventListener('click', async () => {
+    setAuthMsg('', false, 'authVerifyMsg');
+    try {
+      const u = await reloadCurrentUser();
+      if (u && u.emailVerified) {
+        window.location.reload();
+      } else {
+        setAuthMsg('Email is not verified yet. Please click the link in your inbox first.', false, 'authVerifyMsg');
+      }
+    } catch (err) {
+      setAuthMsg(formatFirebaseError(err), false, 'authVerifyMsg');
+    }
+  });
+
+  $('btnAuthVerifyOut').addEventListener('click', () => signOutCompanyUser());
+
+  $('btnSignOut').addEventListener('click', async () => {
+    const ok = await appConfirm('Sign out of kama Mobile APP?', { title: 'Sign Out', confirmText: 'Sign Out', cancelText: 'Cancel' });
+    if (ok) await signOutCompanyUser();
+  });
+
+  $('btnRefreshUsers').addEventListener('click', () => loadRegisteredUsers());
+
+  $('usersList').addEventListener('click', async e => {
+    const btn = e.target.closest('[data-user-toggle]');
+    if (!btn) return;
+    const uid = btn.dataset.userToggle;
+    const currentlyBlocked = btn.dataset.blocked === '1';
+    btn.disabled = true;
+    try {
+      await setUserBlockedStatus(uid, !currentlyBlocked);
+      showToast(currentlyBlocked ? 'User unblocked ✓' : 'User blocked ✓');
+      await loadRegisteredUsers();
+    } catch (err) {
+      showToast(formatFirebaseError(err));
+      btn.disabled = false;
+    }
+  });
+
+  initFirebaseAuth(state => {
+    const overlay = $('authOverlay');
+    const formView = $('authFormView');
+    const verifyView = $('authVerifyView');
+    const signOutBtn = $('btnSignOut');
+
+    if (state.status === 'authenticated') {
+      overlay.hidden = true;
+      signOutBtn.hidden = false;
+      signOutBtn.title = `Sign out (${state.user.email})`;
+      applyAdminVisibility(state.isAdmin);
+      if (state.isAdmin) {
+        loadRegisteredUsers();
+      }
+      return;
+    }
+
+    applyAdminVisibility(false);
+    signOutBtn.hidden = true;
+    overlay.hidden = false;
+
+    if (state.status === 'unverified') {
+      formView.hidden = true;
+      verifyView.hidden = false;
+      $('lblVerifyEmail').textContent = state.user ? state.user.email : '';
+    } else {
+      verifyView.hidden = true;
+      formView.hidden = false;
+      if (state.error) setAuthMsg(state.error, false);
+    }
+  });
 }
 
 async function init() {
