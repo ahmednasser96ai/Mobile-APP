@@ -14,19 +14,22 @@
   <link rel="icon" type="image/png" href="./icon-192.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
-  <!-- Heavy vendor libs (SheetJS & PDF.js) are lazy-loaded on demand via js/vendor-loader.js for instant startup -->
-    <!-- AUTH GATE OVERLAY (Firebase Company Login) -->
+  <!-- Heavy vendor libs (SheetJS & PDF.js) are lazy-loaded on demand via vendor-loader.js for instant startup -->
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+
+  <!-- AUTH GATE OVERLAY (Firebase Company Login) -->
   <div class="auth-overlay" id="authOverlay">
     <div class="auth-card">
       <div class="auth-head">
         <img src="./logo.png" alt="KAMA Logo" width="48" height="48" style="border-radius:10px;">
         <div>
           <h2 class="auth-title">kama mobile APP</h2>
-          <div class="auth-sub">Construction Sector • v3.0.0 • Company Access</div>
+          <div class="auth-sub">Construction Sector • v3.0.1 • Company Access</div>
         </div>
       </div>
 
-      <!-- SIGN IN / SIGN UP VIEW -->
       <div id="authFormView">
         <div class="seg-group" style="margin-bottom:14px;">
           <button type="button" class="seg-btn active" id="btnAuthModeIn">Sign In</button>
@@ -50,20 +53,24 @@
 
         <div class="auth-msg" id="authMsg" hidden></div>
 
+        <div class="auth-help-box" id="authResetHelp" hidden>
+          <div>
+            <b>Email blocked by company filter?</b><br>
+            Microsoft 365 may place Firebase reset emails in <b>Junk Email</b> or
+            <a href="https://security.microsoft.com/quarantine" target="_blank" rel="noopener noreferrer">Quarantine</a>.
+          </div>
+          <div class="auth-help-actions">
+            <button type="button" class="btn btn-xs btn-amber btn-full" id="btnAuthNotifyAdmin">📩 Request Reset from Admin</button>
+            <button type="button" class="btn btn-xs btn-full" id="btnAuthEmailAdmin">✉️ Email Admin (ahmed9696nasser@gmail.com)</button>
+          </div>
+        </div>
+
         <button type="button" class="btn btn-blue btn-full" id="btnAuthSubmit" style="margin-bottom:8px;">Sign In</button>
         <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot" style="margin-bottom:6px;">Forgot Password?</button>
         <button type="button" class="btn btn-sm btn-full" id="btnAuthClearCache" style="opacity:0.85;">🔄 Update App / Clear Cache</button>
       </div>
-    <div class="auth-msg" id="authPendingMsg" hidden></div>
-        <button type="button" class="btn btn-green btn-full" id="btnAuthCheckApproval" style="margin-bottom:8px;">🔄 Check Approval Status</button>
-        <button type="button" class="btn btn-sm btn-red btn-full" id="btnAuthPendingOut">Sign Out</button>
-      </div>
     </div>
   </div>
-
-<script type="module" src="./app.js"></script>
-</head>
-<body>
 
   <!-- STANDARD DATALISTS (populated from catalog.js as single source of truth) -->
   <datalist id="stdWidths"></datalist>
@@ -77,7 +84,7 @@
       <div class="brand-txt">
         <h1 class="brand-title">kama mobile APP</h1>
         <div class="brand-sector" style="font-size:11px;opacity:.85">Construction Sector</div>
-        <div class="brand-sub"><span>v3.0.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+        <div class="brand-sub"><span>v3.0.1</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       </div>
     </div>
     <div class="top-right">
@@ -486,15 +493,26 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 4: ADMIN GIST CONTROL (Hidden until unlocked) ==================== -->
+    <!-- ==================== TAB 4: ADMIN CONTROL (Visible to Admins only) ==================== -->
     <section id="tab-admin" class="tab-panel" role="tabpanel" aria-labelledby="navAdmin">
+      <div class="card">
+        <div class="card-title">
+          <span>🔑 Password Reset Requests (<span id="lblResetCnt">0</span>)</span>
+          <button type="button" class="btn btn-sm btn-sky" id="btnRefreshResets">🔄 Refresh</button>
+        </div>
+        <div class="sec-note" style="margin-bottom:8px;">
+          If Microsoft 365 blocks Firebase's default reset email for <b>@kamamanufacturing.com</b>, employee requests appear here so you can resend or assist directly from your Gmail.
+        </div>
+        <div id="resetReqsList"></div>
+      </div>
+
       <div class="card">
         <div class="card-title">
           <span>👥 Registered Mobile Users (<span id="lblUsersCnt">0</span>)</span>
           <button type="button" class="btn btn-sm btn-sky" id="btnRefreshUsers">🔄 Refresh</button>
         </div>
         <div class="sec-note" style="margin-bottom:8px;">
-          Every employee who signs up with <b>@kamamanufacturing.com</b> appears here automatically. Every employee who signs up enters immediately and appears here automatically. Main Admin (<b>ahmed9696nasser@gmail.com</b>) can Block, Promote/Demote Admins, or Delete users.
+          Every employee who signs up with <b>@kamamanufacturing.com</b> enters immediately and appears here automatically. Main Admin (<b>ahmed9696nasser@gmail.com</b>) can Block, Promote/Demote Admins, or Delete users.
         </div>
         <div class="field" style="margin-bottom:10px;">
           <input type="search" id="userSearch" placeholder="🔍 Search users by name, email, or role..." autocomplete="off">
@@ -565,7 +583,7 @@
 
   </main>
 
-  <!-- BOTTOM NAVIGATION (3 tabs by default; 4th Admin tab unlocks via 5-tap logo or ?admin=1) -->
+  <!-- BOTTOM NAVIGATION (3 tabs by default; Admin tab visible to authorized admins) -->
   <nav class="bottom-nav" id="bottomNav" role="tablist" aria-label="Main navigation">
     <button type="button" class="nav-btn active" id="navPo" role="tab" aria-selected="true" data-tab="po">
       <span class="ico" aria-hidden="true">📋</span><span>Orders</span>

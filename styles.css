@@ -1394,11 +1394,11 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
 .auth-card {
   width: 100%;
   max-width: 400px;
-  background: var(--card);
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
   padding: 20px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
 }
 .auth-head {
   display: flex;
@@ -1423,12 +1423,25 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
   background: rgba(220, 38, 38, 0.12);
   color: #ef4444;
   border: 1px solid rgba(220, 38, 38, 0.3);
+  line-height: 1.45;
 }
 .auth-msg.ok {
   background: rgba(16, 185, 129, 0.12);
   color: #10b981;
   border-color: rgba(16, 185, 129, 0.3);
 }
+.auth-help-box {
+  background: var(--surface-alt);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 10px 11px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.auth-help-box a { color: var(--sky); font-weight: 700; }
+.auth-help-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .user-row {
   display: flex;
   flex-direction: column;

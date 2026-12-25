@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kama-cad-mobile-v3-0-0';
+const CACHE_NAME = 'kama-cad-mobile-v3-0-1';
 
 const CRITICAL_ASSETS = [
   './',
@@ -38,16 +38,16 @@ async function cacheUrl(cache, url) {
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
-    // Critical app shell must install atomically; if any core file fails, abort install & retry later
+    // Critical app shell installs atomically so offline launches are always consistent
     await Promise.all(CRITICAL_ASSETS.map(url => cacheUrl(cache, url)));
-    // Vendor libs and icons are precached best-effort and also cached on first use
+    // Vendor libs, icons & Firebase SDK are precached best-effort and cached on first use
     const optResults = await Promise.allSettled(OPTIONAL_ASSETS.map(url => cacheUrl(cache, url)));
     const failed = optResults.filter(r => r.status === 'rejected').length;
     if (failed > 0) {
       console.warn(`[KAMA SW] ${failed} optional asset(s) failed to precache.`);
     }
   })());
-  // Do NOT call skipWaiting() automatically; the UI prompts the user to update cleanly
+  // Wait for user confirmation via SKIP_WAITING message so active sessions never get mixed versions
 });
 
 self.addEventListener('activate', event => {
@@ -69,27 +69,53 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Always bypass SW cache for live GitHub Gist & GitHub API requests
-  if (url.hostname === 'gist.githubusercontent.com' || url.hostname === 'api.github.com') {
+  // Always bypass SW cache for live GitHub Gist, GitHub API, and Firebase Auth/Firestore APIs
+  if (
+    url.hostname === 'gist.githubusercontent.com' ||
+    url.hostname === 'api.github.com' ||
+    url.hostname.includes('googleapis.com') ||
+    url.hostname.includes('firebaseio.com') ||
+    url.hostname.includes('cloudfunctions.net')
+  ) {
     return;
   }
-  // Cache Tesseract.js OCR engine & Firebase SDK modules for 100% offline reuse
   const isOcrAsset = url.hostname === 'cdn.jsdelivr.net' &&
     (url.pathname.includes('tesseract') || url.pathname.includes('tessdata'));
   const isFirebaseSdk = url.hostname === 'www.gstatic.com' &&
     url.pathname.startsWith('/firebasejs/');
   if (url.origin !== self.location.origin && !isOcrAsset && !isFirebaseSdk) return;
 
-  // Atomic Cache-First scoped strictly to THIS version's CACHE_NAME (prevents HTML/JS version skew!)
+  // Network-first for HTML & manifest so new releases show up promptly without manual cache clearing
+  const isHtmlOrManifest =
+    req.mode === 'navigate' ||
+    url.pathname.endsWith('/index.html') ||
+    url.pathname.endsWith('/manifest.json') ||
+    url.pathname.endsWith('/');
+
+  if (isHtmlOrManifest) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      try {
+        const netResp = await fetch(req);
+        if (netResp && netResp.ok) {
+          cache.put(req, netResp.clone()).catch(() => {});
+        }
+        return netResp;
+      } catch {
+        const cached = await cache.match(req, { ignoreSearch: true });
+        if (cached) return cached;
+        return (await cache.match('./index.html')) ||
+          new Response('Offline — Please reconnect once to load the app.', { status: 503, statusText: 'Offline' });
+      }
+    })());
+    return;
+  }
+
+  // Version-scoped cache-first for JS/CSS/icons/vendor/Firebase SDK
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(req, { ignoreSearch: true });
     if (cached) return cached;
-
-    if (req.mode === 'navigate') {
-      const cachedIndex = await cache.match('./index.html');
-      if (cachedIndex) return cachedIndex;
-    }
 
     try {
       const netResp = await fetch(req);
@@ -98,10 +124,6 @@ self.addEventListener('fetch', event => {
       }
       return netResp;
     } catch {
-      if (req.mode === 'navigate') {
-        const fallback = await cache.match('./index.html');
-        if (fallback) return fallback;
-      }
       return new Response('Offline — Asset unavailable', { status: 503, statusText: 'Offline' });
     }
   })());

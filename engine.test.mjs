@@ -27,8 +27,8 @@ import {
   parseGistText,
   buildGistText,
   escapeCsvCell
-} from '../js/engine.js';
-import { APP_VERSION, DEFAULT_GIST_CONFIG, DESKTOP_JSON_FIELDS, CAD_TYPES } from '../js/catalog.js';
+} from './engine.js';
+import { APP_VERSION, DEFAULT_GIST_CONFIG, DESKTOP_JSON_FIELDS, CAD_TYPES } from './catalog.js';
 
 const DEFS = { Fin: 'HDG50', R: 200, L: 3000, CovTH: 0, CovMode: 'AUTO' };
 
@@ -170,7 +170,7 @@ test('DbIndex bucketed findBestInDb matches exact, DIFF COV TH, DIFF FINISH, and
   assert.equal(rowGenCov.SapMain, '100001');
 
   const wa = buildWhatsAppSummary([rowGenCov, rowCovDiff, rowFinDiff], 'TestPO');
-  assert.match(wa, /Total: 3 \| Matched: 0 \| Missing CAD: 1 \| Review: 2 \| Non-CAD: 0/);
+  assert.match(wa, /Total: 3 \| Matched: 0 \| No SAP Code: 1 \| Review: 2 \| Non-CAD: 0/);
 });
 
 test('getNextPoSn prevents duplicate SN after deletion', () => {
@@ -330,7 +330,7 @@ test('v1.0.0: stripForDesktopJson sets typed defaults & version/Gist config are 
   assert.strictEqual(stripped[0].HasHardBlock, false);
   assert.strictEqual(stripped[0].W1, 0);
   assert.strictEqual(stripped[0].SapMain, '');
-  assert.equal(APP_VERSION, '1.0.12');
+  assert.equal(APP_VERSION, '3.0.1');
   assert.equal(DEFAULT_GIST_CONFIG.user, '');
   assert.equal(DEFAULT_GIST_CONFIG.id, '');
 });

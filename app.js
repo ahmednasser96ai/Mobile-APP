@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v3.0.0 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v3.0.1 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -17,13 +17,18 @@ import {
   signInCompanyUser,
   signUpCompanyUser,
   sendCompanyPasswordReset,
+  submitPasswordResetRequest,
+  fetchPasswordResetRequests,
+  markResetRequestDone,
+  deleteResetRequest,
   signOutCompanyUser,
   fetchAllRegisteredUsers,
   setUserBlockedStatus,
   setUserRoleStatus,
   deleteUserRecord,
   formatFirebaseError,
-  isMainAdminEmail
+  isMainAdminEmail,
+  MAIN_ADMIN_EMAIL
 } from './firebase-auth.js';
 import {
   escHtml,
@@ -2600,6 +2605,55 @@ function renderRegisteredUsers() {
   }).join('');
 }
 
+function renderResetRequests() {
+  const listEl = $('resetReqsList');
+  const cntEl = $('lblResetCnt');
+  if (!listEl) return;
+  const reqs = Array.isArray(STATE.resetRequests) ? STATE.resetRequests : [];
+  const pendingCnt = reqs.filter(r => r.status === 'pending').length;
+  if (cntEl) cntEl.textContent = String(pendingCnt);
+
+  if (reqs.length === 0) {
+    listEl.innerHTML = '<div class="muted" style="padding:8px;">No password reset requests.</div>';
+    return;
+  }
+
+  listEl.innerHTML = reqs.map(r => {
+    const isPend = r.status === 'pending';
+    const dt = r.createdAt ? new Date(r.createdAt).toLocaleString() : '—';
+    const badge = isPend
+      ? '<span class="badge b-warn">PENDING</span>'
+      : '<span class="badge b-ok">DONE</span>';
+    return `<div class="user-row ${isPend ? '' : 'blocked'}">
+      <div class="user-meta">
+        <div class="user-head">
+          <span class="user-email">${escHtml(r.email || '')}</span>
+          ${badge}
+        </div>
+        <div class="user-sub">${escHtml(r.note || 'Password reset requested')} • ${escHtml(dt)}</div>
+      </div>
+      <div class="user-actions">
+        <button type="button" class="btn btn-sm btn-sky" data-reset-resend="${escHtml(r.email || '')}">🔄 Resend</button>
+        <button type="button" class="btn btn-sm btn-amber" data-reset-mail="${escHtml(r.email || '')}">✉️ Email</button>
+        ${isPend ? `<button type="button" class="btn btn-sm btn-green" data-reset-done="${escHtml(r.id)}">✓ Done</button>` : ''}
+        <button type="button" class="btn btn-sm btn-red" data-reset-del="${escHtml(r.id)}" title="Delete request">🗑️</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function loadResetRequests() {
+  const listEl = $('resetReqsList');
+  if (!listEl) return;
+  listEl.innerHTML = '<div class="muted" style="padding:8px;">Loading requests...</div>';
+  try {
+    STATE.resetRequests = await fetchPasswordResetRequests();
+    renderResetRequests();
+  } catch (err) {
+    listEl.innerHTML = `<div class="muted" style="padding:8px;">${escHtml(formatFirebaseError(err))}</div>`;
+  }
+}
+
 async function loadRegisteredUsers() {
   const listEl = $('usersList');
   if (!listEl) return;
@@ -2626,6 +2680,7 @@ function applyAuthStateUi(state) {
     applyAdminVisibility(state.isAdmin);
     if (state.isAdmin) {
       loadRegisteredUsers();
+      loadResetRequests();
     }
     return;
   }
@@ -2645,17 +2700,19 @@ function setupAuthGate() {
     $('authNameWrap').hidden = (mode !== 'up');
     $('btnAuthSubmit').textContent = (mode === 'up') ? 'Create Company Account' : 'Sign In';
     $('btnAuthForgot').hidden = (mode === 'up');
+    $('authResetHelp').hidden = true;
     setAuthMsg('');
   };
 
   $('btnAuthModeIn').addEventListener('click', () => setMode('in'));
   $('btnAuthModeUp').addEventListener('click', () => setMode('up'));
 
-  $('btnAuthSubmit').addEventListener('click', async () => {
+  const submitAuth = async () => {
     const email = $('authEmail').value.trim();
     const pass = $('authPass').value;
     const name = $('authName').value.trim();
     setAuthMsg('');
+    $('authResetHelp').hidden = true;
     $('btnAuthSubmit').disabled = true;
     try {
       if (_authMode === 'up') {
@@ -2668,17 +2725,66 @@ function setupAuthGate() {
     } finally {
       $('btnAuthSubmit').disabled = false;
     }
+  };
+
+  $('btnAuthSubmit').addEventListener('click', submitAuth);
+  ['authName', 'authEmail', 'authPass'].forEach(id => {
+    $(id).addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitAuth();
+      }
+    });
   });
 
   $('btnAuthForgot').addEventListener('click', async () => {
     const email = $('authEmail').value.trim();
     setAuthMsg('');
+    const btn = $('btnAuthForgot');
+    btn.disabled = true;
     try {
-      await sendCompanyPasswordReset(email);
-      setAuthMsg('Password reset link sent to your company email ✓', true);
+      const res = await sendCompanyPasswordReset(email);
+      if (res && res.via === 'gmail_backend') {
+        setAuthMsg(`Reset link sent from ${MAIN_ADMIN_EMAIL} ✓ Check your Inbox & Junk folder.`, true);
+        $('authResetHelp').hidden = true;
+      } else {
+        setAuthMsg('Reset request submitted. If you do not see the email within 2 minutes, check Junk / Microsoft 365 Quarantine or request help from Admin below.', true);
+        $('authResetHelp').hidden = false;
+      }
     } catch (err) {
       setAuthMsg(formatFirebaseError(err), false);
+      if (email) $('authResetHelp').hidden = false;
+    } finally {
+      btn.disabled = false;
     }
+  });
+
+  $('btnAuthNotifyAdmin').addEventListener('click', async () => {
+    const email = $('authEmail').value.trim();
+    const btn = $('btnAuthNotifyAdmin');
+    btn.disabled = true;
+    try {
+      await submitPasswordResetRequest(email, 'Did not receive Firebase reset email (@kamamanufacturing.com)');
+      setAuthMsg('Your request has been sent to the Admin panel ✓ You can also email Admin directly below.', true);
+    } catch (err) {
+      const code = String((err && err.code) || '').toLowerCase();
+      if (code.includes('permission-denied')) {
+        setAuthMsg('Please tap "Email Admin" below to send your reset request directly to ' + MAIN_ADMIN_EMAIL + '.', false);
+      } else {
+        setAuthMsg(formatFirebaseError(err), false);
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('btnAuthEmailAdmin').addEventListener('click', () => {
+    const email = $('authEmail').value.trim();
+    const subject = encodeURIComponent(`KAMA Mobile APP - Password Reset Request (${email || 'User'})`);
+    const body = encodeURIComponent(
+      `Hello Admin,\n\nI did not receive the password reset email on my company inbox (blocked by Microsoft 365 filter).\nAccount email: ${email || '(enter your @kamamanufacturing.com email)'}\n\nPlease help reset my password.\nThank you.`
+    );
+    window.location.href = `mailto:${MAIN_ADMIN_EMAIL}?subject=${subject}&body=${body}`;
   });
 
   $('btnAuthClearCache').addEventListener('click', async () => {
@@ -2695,7 +2801,7 @@ function setupAuthGate() {
         await Promise.all(keys.map(k => caches.delete(k)));
       }
     } catch {}
-    window.location.reload(true);
+    window.location.reload();
   });
 
   $('userSearch').addEventListener('input', () => renderRegisteredUsers());
@@ -2706,6 +2812,57 @@ function setupAuthGate() {
   });
 
   $('btnRefreshUsers').addEventListener('click', () => loadRegisteredUsers());
+  $('btnRefreshResets').addEventListener('click', () => loadResetRequests());
+
+  $('resetReqsList').addEventListener('click', async e => {
+    const resendBtn = e.target.closest('[data-reset-resend]');
+    if (resendBtn) {
+      const targetEmail = resendBtn.dataset.resetResend;
+      resendBtn.disabled = true;
+      try {
+        await sendCompanyPasswordReset(targetEmail);
+        showToast(`Reset email triggered for ${targetEmail} ✓`);
+      } catch (err) {
+        showToast(formatFirebaseError(err));
+      } finally {
+        resendBtn.disabled = false;
+      }
+      return;
+    }
+    const mailBtn = e.target.closest('[data-reset-mail]');
+    if (mailBtn) {
+      const targetEmail = mailBtn.dataset.resetMail;
+      const subj = encodeURIComponent('KAMA Mobile APP - Password Reset Help');
+      const body = encodeURIComponent(`Hello,\n\nWe received your password reset request for ${targetEmail}.\nPlease check your Microsoft 365 Junk/Quarantine or reply here so we can send you a fresh reset link.\n\nRegards,\nKAMA Admin`);
+      window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(targetEmail)}&su=${subj}&body=${body}`, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const doneBtn = e.target.closest('[data-reset-done]');
+    if (doneBtn) {
+      doneBtn.disabled = true;
+      try {
+        await markResetRequestDone(doneBtn.dataset.resetDone);
+        showToast('Marked as done ✓');
+        await loadResetRequests();
+      } catch (err) {
+        showToast(formatFirebaseError(err));
+        doneBtn.disabled = false;
+      }
+      return;
+    }
+    const delReqBtn = e.target.closest('[data-reset-del]');
+    if (delReqBtn) {
+      delReqBtn.disabled = true;
+      try {
+        await deleteResetRequest(delReqBtn.dataset.resetDel);
+        showToast('Request removed ✓');
+        await loadResetRequests();
+      } catch (err) {
+        showToast(formatFirebaseError(err));
+        delReqBtn.disabled = false;
+      }
+    }
+  });
 
   $('usersList').addEventListener('click', async e => {
     const roleBtn = e.target.closest('[data-user-role]');
