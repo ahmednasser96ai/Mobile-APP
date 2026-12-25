@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v3.1.0 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v3.2.0 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -14,9 +14,11 @@ import {
 } from './catalog.js';
 import {
   initFirebaseAuth,
-  enterAsEmployee,
-  signInWithGoogleAdmin,
   signInCompanyUser,
+  signUpCompanyUser,
+  signInWithGoogleAdmin,
+  updateMyRecoveryEmail,
+  changeMyPassword,
   sendCompanyPasswordReset,
   submitPasswordResetRequest,
   fetchPasswordResetRequests,
@@ -104,6 +106,11 @@ const STATE = {
   deferredPrompt: null,
   waitingWorker: null,
   undoStack: [],
+  userEmail: '',
+  recoveryEmail: '',
+  userIsAdmin: false,
+  isMainAdmin: false,
+  userHasPasswordProvider: false,
   prefs: loadPrefs()
 };
 
@@ -325,7 +332,7 @@ function switchTab(id) {
   const validTabs = ['po', 'db', 'calc', 'admin'];
   if (!validTabs.includes(id)) id = 'po';
   if (id === 'admin' && !STATE.isAdminUnlocked) {
-    setAdminUnlocked(true, false);
+    id = 'po';
   }
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach(b => {
@@ -341,10 +348,6 @@ function switchTab(id) {
 }
 
 function applyTabFromUrl() {
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('admin') === '1') {
-    setAdminUnlocked(true, false);
-  }
   const hash = (window.location.hash || '').replace(/^#/, '').toLowerCase();
   if (['po', 'db', 'calc', 'admin'].includes(hash)) {
     switchTab(hash);
@@ -2549,6 +2552,15 @@ function setAuthMsg(text, isOk = false, targetId = 'authMsg') {
   el.hidden = false;
 }
 
+function maskEmailForAdmin(email) {
+  const e = String(email || '').trim().toLowerCase();
+  const at = e.indexOf('@');
+  if (at <= 0) return '';
+  const local = e.slice(0, at);
+  const domain = e.slice(at + 1);
+  return `${local[0]}***@${domain}`;
+}
+
 function renderRegisteredUsers() {
   const listEl = $('usersList');
   const cntEl = $('lblUsersCnt');
@@ -2593,14 +2605,15 @@ function renderRegisteredUsers() {
       }
     }
 
-    const authTag = u.authType === 'email_only' ? ' • Email only' : '';
+    const recMask = maskEmailForAdmin(u.recoveryEmail);
+    const recTag = recMask ? ` • Recovery: ${recMask}` : '';
     return `<div class="user-row ${isBlk ? 'blocked' : ''}">
       <div class="user-meta">
         <div class="user-head">
           <span class="user-email">${escHtml(u.email || '')}</span>
           ${badge}
         </div>
-        <div class="user-sub">${escHtml(u.name || '')}${authTag} • Last login: ${escHtml(lastDt)}</div>
+        <div class="user-sub">${escHtml(u.name || '')}${escHtml(recTag)} • Last login: ${escHtml(lastDt)}</div>
       </div>
       ${btns.length ? `<div class="user-actions">${btns.join('')}</div>` : ''}
     </div>`;
@@ -2668,17 +2681,51 @@ async function loadRegisteredUsers() {
   }
 }
 
+function populateAccountModalUi() {
+  if ($('accEmailLabel')) $('accEmailLabel').textContent = STATE.userEmail || '—';
+  const roleEl = $('accRoleLabel');
+  if (roleEl) {
+    if (STATE.isMainAdmin) {
+      roleEl.textContent = 'MAIN ADMIN';
+      roleEl.className = 'badge b-ok';
+    } else if (STATE.userIsAdmin) {
+      roleEl.textContent = 'ADMIN';
+      roleEl.className = 'badge b-ok';
+    } else {
+      roleEl.textContent = 'USER';
+      roleEl.className = 'badge b-info';
+    }
+  }
+  if ($('accRecoveryEmail')) $('accRecoveryEmail').value = STATE.recoveryEmail || '';
+  if ($('accCurPass')) $('accCurPass').value = '';
+  if ($('accNewPass')) $('accNewPass').value = '';
+  if ($('accPassSection')) $('accPassSection').hidden = !STATE.userHasPasswordProvider;
+  if ($('accGoogleOnlyNote')) $('accGoogleOnlyNote').hidden = STATE.userHasPasswordProvider;
+  setAuthMsg('', false, 'accMsg');
+}
+
 function applyAuthStateUi(state) {
   const overlay = $('authOverlay');
   const formView = $('authFormView');
   const signOutBtn = $('btnSignOut');
+  const accountBtn = $('btnAccount');
 
   STATE.isMainAdmin = Boolean(state.isMainAdmin);
+  STATE.userIsAdmin = Boolean(state.isAdmin);
 
   if (state.status === 'authenticated') {
+    const labelEmail = state.email || (state.user && state.user.email) || 'Company User';
+    const providers = (state.user && Array.isArray(state.user.providerData)) ? state.user.providerData : [];
+    STATE.userEmail = labelEmail;
+    STATE.recoveryEmail = String(state.recoveryEmail || '');
+    STATE.userHasPasswordProvider = providers.some(p => p && p.providerId === 'password');
+
     overlay.hidden = true;
     signOutBtn.hidden = false;
-    const labelEmail = state.email || (state.user && state.user.email) || 'Company User';
+    if (accountBtn) {
+      accountBtn.hidden = false;
+      accountBtn.title = `My Account (${labelEmail})`;
+    }
     signOutBtn.title = `Sign out (${labelEmail})`;
     applyAdminVisibility(state.isAdmin);
     if (state.isAdmin) {
@@ -2688,60 +2735,69 @@ function applyAuthStateUi(state) {
     return;
   }
 
+  STATE.userEmail = '';
+  STATE.recoveryEmail = '';
+  STATE.userHasPasswordProvider = false;
+  closeModal('mdlAccount');
   applyAdminVisibility(false);
   signOutBtn.hidden = true;
+  if (accountBtn) accountBtn.hidden = true;
   overlay.hidden = false;
   formView.hidden = false;
   if (state.error) setAuthMsg(state.error, false, 'authMsg');
 }
 
 function setupAuthGate() {
-  const setAuthTab = tab => {
-    const isAdminTab = tab === 'admin';
-    $('btnAuthModeEmp').classList.toggle('active', !isAdminTab);
-    $('btnAuthModeAdmin').classList.toggle('active', isAdminTab);
-    $('authEmpPanel').hidden = isAdminTab;
-    $('authAdminPanel').hidden = !isAdminTab;
+  const setAuthMode = mode => {
+    _authMode = mode === 'up' ? 'up' : 'in';
+    const isUp = _authMode === 'up';
+    $('btnAuthModeIn').classList.toggle('active', !isUp);
+    $('btnAuthModeUp').classList.toggle('active', isUp);
+    $('authNameWrap').hidden = !isUp;
+    $('authRecoveryWrap').hidden = !isUp;
+    $('btnAuthForgot').hidden = isUp;
+    $('btnAuthSubmit').textContent = isUp ? 'Create Account →' : 'Sign In →';
+    $('authPass').setAttribute('autocomplete', isUp ? 'new-password' : 'current-password');
     $('authResetHelp').hidden = true;
     setAuthMsg('');
   };
 
-  $('btnAuthModeEmp').addEventListener('click', () => setAuthTab('emp'));
-  $('btnAuthModeAdmin').addEventListener('click', () => setAuthTab('admin'));
+  $('btnAuthModeIn').addEventListener('click', () => setAuthMode('in'));
+  $('btnAuthModeUp').addEventListener('click', () => setAuthMode('up'));
 
-  // 1) Passwordless Employee Access (@kamamanufacturing.com email only)
-  const submitEmployee = async () => {
-    const name = $('authEmpName').value.trim();
-    const email = $('authEmpEmail').value.trim();
+  // 1) Email + Password Sign In or Create Account (with optional personal recovery email)
+  const submitAuth = async () => {
+    const email = $('authEmail').value.trim();
+    const pass = $('authPass').value;
     setAuthMsg('');
     $('authResetHelp').hidden = true;
-    $('btnEmpEnter').disabled = true;
+    $('btnAuthSubmit').disabled = true;
     try {
-      await enterAsEmployee(email, name);
-    } catch (err) {
-      if (err && err.code === 'kama/admin-must-verify') {
-        setAuthTab('admin');
-        $('authEmail').value = email;
-        setAuthMsg('Admin accounts require verified Google or Password sign-in.', false);
+      if (_authMode === 'up') {
+        const name = $('authName').value.trim();
+        const recoveryEmail = $('authRecoveryEmail').value.trim();
+        await signUpCompanyUser(email, pass, name, recoveryEmail);
       } else {
-        setAuthMsg(formatFirebaseError(err), false);
+        await signInCompanyUser(email, pass);
       }
+    } catch (err) {
+      setAuthMsg(formatFirebaseError(err), false);
     } finally {
-      $('btnEmpEnter').disabled = false;
+      $('btnAuthSubmit').disabled = false;
     }
   };
 
-  $('btnEmpEnter').addEventListener('click', submitEmployee);
-  ['authEmpName', 'authEmpEmail'].forEach(id => {
+  $('btnAuthSubmit').addEventListener('click', submitAuth);
+  ['authName', 'authEmail', 'authPass', 'authRecoveryEmail'].forEach(id => {
     $(id).addEventListener('keydown', e => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        submitEmployee();
+        submitAuth();
       }
     });
   });
 
-  // 2) Protected Admin Sign In: Google SSO (1-tap, free on Spark Plan)
+  // 2) Optional Admin Quick Sign In via Google (1-tap, free on Spark Plan)
   $('btnAdminGoogle').addEventListener('click', async () => {
     setAuthMsg('');
     $('authResetHelp').hidden = true;
@@ -2755,32 +2811,7 @@ function setupAuthGate() {
     }
   });
 
-  // 3) Protected Admin Sign In: Email + Password
-  const submitAdminPass = async () => {
-    const email = $('authEmail').value.trim();
-    const pass = $('authPass').value;
-    setAuthMsg('');
-    $('authResetHelp').hidden = true;
-    $('btnAuthSubmit').disabled = true;
-    try {
-      await signInCompanyUser(email, pass);
-    } catch (err) {
-      setAuthMsg(formatFirebaseError(err), false);
-    } finally {
-      $('btnAuthSubmit').disabled = false;
-    }
-  };
-
-  $('btnAuthSubmit').addEventListener('click', submitAdminPass);
-  ['authEmail', 'authPass'].forEach(id => {
-    $(id).addEventListener('keydown', e => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        submitAdminPass();
-      }
-    });
-  });
-
+  // 3) Forgot Password (free Google Apps Script Gmail backend -> recoveryEmail or company email)
   $('btnAuthForgot').addEventListener('click', async () => {
     const email = $('authEmail').value.trim();
     setAuthMsg('');
@@ -2789,10 +2820,15 @@ function setupAuthGate() {
     try {
       const res = await sendCompanyPasswordReset(email);
       if (res && res.via === 'gmail_backend') {
-        setAuthMsg(`Reset link sent from ${MAIN_ADMIN_EMAIL} ✓ Check your Inbox & Junk folder.`, true);
-        $('authResetHelp').hidden = true;
+        if (res.sentToRecovery) {
+          setAuthMsg(`Reset link sent from ${MAIN_ADMIN_EMAIL} to your personal recovery email ✓ Check your Inbox & Spam folder.`, true);
+          $('authResetHelp').hidden = true;
+        } else {
+          setAuthMsg(`Reset link sent from ${MAIN_ADMIN_EMAIL} ✓ Check Inbox & Junk/Quarantine. Tip: after signing in, tap 👤 to add a personal Gmail recovery email so resets are never blocked.`, true);
+          $('authResetHelp').hidden = false;
+        }
       } else {
-        setAuthMsg('Reset request submitted. Check Inbox & Junk. If you are Main Admin, you can also sign in directly with Google above.', true);
+        setAuthMsg('Reset request sent via Firebase. Check Inbox & Junk/Quarantine — if Microsoft 365 blocks it, use the options below or ask Admin to connect the free Gmail reset script.', true);
         $('authResetHelp').hidden = false;
       }
     } catch (err) {
@@ -2808,7 +2844,7 @@ function setupAuthGate() {
     const btn = $('btnAuthNotifyAdmin');
     btn.disabled = true;
     try {
-      await submitPasswordResetRequest(email, 'Admin/user requested password reset help');
+      await submitPasswordResetRequest(email, 'User requested password reset help');
       setAuthMsg('Your request has been sent to the Admin panel ✓ You can also email Admin directly below.', true);
     } catch (err) {
       const code = String((err && err.code) || '').toLowerCase();
@@ -2824,7 +2860,7 @@ function setupAuthGate() {
 
   $('btnAuthEmailAdmin').addEventListener('click', () => {
     const email = $('authEmail').value.trim();
-    const subject = encodeURIComponent(`KAMA Mobile APP - Password Reset Request (${email || 'Admin'})`);
+    const subject = encodeURIComponent(`KAMA Mobile APP - Password Reset Request (${email || 'User'})`);
     const body = encodeURIComponent(
       `Hello Admin,\n\nI did not receive the password reset email.\nAccount email: ${email || '(enter your email)'}\n\nPlease help reset my password.\nThank you.`
     );
@@ -2848,6 +2884,57 @@ function setupAuthGate() {
     window.location.reload();
   });
 
+  // 4) My Account Modal (Recovery Email & Password Change)
+  const accountBtn = $('btnAccount');
+  if (accountBtn) {
+    accountBtn.addEventListener('click', () => {
+      populateAccountModalUi();
+      openModal('mdlAccount');
+    });
+  }
+
+  $('btnSaveRecoveryEmail').addEventListener('click', async () => {
+    const btn = $('btnSaveRecoveryEmail');
+    const val = $('accRecoveryEmail').value.trim();
+    setAuthMsg('', false, 'accMsg');
+    btn.disabled = true;
+    try {
+      const saved = await updateMyRecoveryEmail(val);
+      STATE.recoveryEmail = saved;
+      $('accRecoveryEmail').value = saved;
+      setAuthMsg(
+        saved
+          ? `Recovery email saved (${saved}) ✓ Future password resets will go here.`
+          : 'Recovery email cleared.',
+        true,
+        'accMsg'
+      );
+      if (STATE.userIsAdmin) loadRegisteredUsers();
+    } catch (err) {
+      setAuthMsg(formatFirebaseError(err), false, 'accMsg');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('btnChangePassword').addEventListener('click', async () => {
+    const btn = $('btnChangePassword');
+    const curPass = $('accCurPass').value;
+    const newPass = $('accNewPass').value;
+    setAuthMsg('', false, 'accMsg');
+    btn.disabled = true;
+    try {
+      await changeMyPassword(curPass, newPass);
+      $('accCurPass').value = '';
+      $('accNewPass').value = '';
+      setAuthMsg('Password updated successfully ✓', true, 'accMsg');
+    } catch (err) {
+      setAuthMsg(formatFirebaseError(err), false, 'accMsg');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $('userSearch').addEventListener('input', () => renderRegisteredUsers());
 
   $('btnSignOut').addEventListener('click', async () => {
@@ -2864,8 +2951,12 @@ function setupAuthGate() {
       const targetEmail = resendBtn.dataset.resetResend;
       resendBtn.disabled = true;
       try {
-        await sendCompanyPasswordReset(targetEmail);
-        showToast(`Reset email triggered for ${targetEmail} ✓`);
+        const res = await sendCompanyPasswordReset(targetEmail);
+        if (res && res.via === 'gmail_backend' && res.sentToRecovery) {
+          showToast(`Reset link sent to recovery email for ${targetEmail} ✓`);
+        } else {
+          showToast(`Reset email triggered for ${targetEmail} ✓`);
+        }
       } catch (err) {
         showToast(formatFirebaseError(err));
       } finally {
@@ -2948,11 +3039,10 @@ function setupAuthGate() {
     const blkBtn = e.target.closest('[data-user-toggle]');
     if (!blkBtn) return;
     const uid = blkBtn.dataset.userToggle;
-    const uEmail = blkBtn.dataset.userEmail || '';
     const currentlyBlocked = blkBtn.dataset.blocked === '1';
     blkBtn.disabled = true;
     try {
-      await setUserBlockedStatus(uid, !currentlyBlocked, uEmail);
+      await setUserBlockedStatus(uid, !currentlyBlocked);
       showToast(currentlyBlocked ? 'User unblocked ✓' : 'User blocked ✓');
       await loadRegisteredUsers();
     } catch (err) {

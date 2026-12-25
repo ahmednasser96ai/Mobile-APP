@@ -1394,6 +1394,9 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
 .auth-card {
   width: 100%;
   max-width: 400px;
+  max-height: 94vh;
+  max-height: 94dvh;
+  overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -1442,6 +1445,7 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
 }
 .auth-help-box a { color: var(--sky); font-weight: 700; }
 .auth-help-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.auth-help-actions .btn { white-space: normal; overflow-wrap: anywhere; text-align: center; line-height: 1.35; padding: 7px 10px; }
 .auth-hint {
   font-size: 12.5px;
   color: var(--text-secondary);
