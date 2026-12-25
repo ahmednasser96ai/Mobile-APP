@@ -1,4 +1,4 @@
-kama Mobile APP v5.1.0 (100% Free Spark Plan — No Credit Card / No IT Needed)
+kama Mobile APP v6.0.0 (100% Free Spark Plan — No Credit Card / No IT Needed)
 ==============================================================================
 1. Upload all root files directly to GitHub (ahmednasser96ai/Mobile-APP).
    - NO changes needed in Google Apps Script (your live OTP URL stays the same!).
@@ -7,7 +7,7 @@ kama Mobile APP v5.1.0 (100% Free Spark Plan — No Credit Card / No IT Needed)
    - Note: Everything else (Packing, Submittal PDF, Templates Cloud Sync, Usage Insights,
      Silent Auto-Sync Company DB) works IMMEDIATELY with your existing v4.1.0 rules!
 3. After uploading to GitHub, open the app and tap "Update App / Clear Cache" once.
-4. What's new in v5.1.0 (ZERO PRICING anywhere):
+4. What's new in v6.0.0 (ZERO PRICING anywhere):
    - Packing, Weight & Loading Summary (body kg, cover kg est., tons, bundles, boxes, pallets/straps + copy text).
    - Technical Submittal Sheet (clean KAMA-branded printable PDF without pricing, with signature block).
    - Order Templates / Favorites (private per-user local + Cloud Sync, one-tap clone & re-match).

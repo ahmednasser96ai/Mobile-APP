@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v5.1.0 — Per-User Scoped IndexedDB, Smart History, Templates & Prefs
+// KAMA CAD & ERP MOBILE PRO v6.0.0 — Per-User Scoped IndexedDB, Smart History, Templates & Prefs
 // ============================================================================
 import { DEFAULT_PREFS, DEFAULT_GIST_CONFIG } from './catalog.js';
 
