@@ -1,12 +1,12 @@
 // ============================================================================
-// KAMA Mobile APP v3.2.0 — Email + Password Auth, Recovery Email & Reset Flow
+// KAMA Mobile APP v3.2.1 — Email + Password Auth, Recovery Email & Reset Flow
 // ============================================================================
 // 100% Free Firebase Spark Plan (No Credit Card / No Blaze / No IT Needed!)
 // - Every user has their own password (protects personal data per user).
 // - Optional Personal Recovery Email (e.g. Gmail) guarantees instant resets
 //   bypassing Microsoft 365 filtering.
 // - Optional FREE Google Apps Script Web App (server_setup/apps-script-reset.gs)
-//   runs under ahmed9696nasser@gmail.com to send real Firebase reset links with
+//   runs under ahmed.nasser96.ai@gmail.com to send real Firebase reset links with
 //   Gmail DKIM/SPF signatures — zero credit card required!
 // ============================================================================
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
@@ -39,10 +39,10 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 export const ALLOWED_DOMAIN = 'kamamanufacturing.com';
-export const MAIN_ADMIN_EMAIL = 'ahmed9696nasser@gmail.com';
+export const MAIN_ADMIN_EMAIL = 'ahmed.nasser96.ai@gmail.com';
 
 // Paste your FREE Google Apps Script Web App URL here after following
-// FREE_GMAIL_RESET_APPS_SCRIPT_AR.md (executes under ahmed9696nasser@gmail.com):
+// FREE_GMAIL_RESET_APPS_SCRIPT_AR.md (executes under ahmed.nasser96.ai@gmail.com):
 export const CUSTOM_RESET_WEBHOOK_URL = '';
 
 const firebaseConfig = {
@@ -109,6 +109,9 @@ export function formatFirebaseError(err) {
   }
   if (code.includes('popup-closed-by-user')) {
     return 'Sign-in popup was closed before completing.';
+  }
+  if (code.includes('unauthorized-domain')) {
+    return 'This domain is not authorized yet. Add ahmednasser96ai.github.io in Firebase Console → Authentication → Settings → Authorized domains.';
   }
   if (code.includes('operation-not-allowed') || code.includes('admin-restricted-operation')) {
     return 'This sign-in method is not enabled yet in Firebase Console → Authentication → Sign-in method.';
@@ -369,7 +372,7 @@ export async function sendCompanyPasswordReset(email) {
   if (!isCompanyEmail(e)) {
     throw new Error(`Enter your @${ALLOWED_DOMAIN} email first.`);
   }
-  // If FREE Google Apps Script backend is configured (runs under ahmed9696nasser@gmail.com):
+  // If FREE Google Apps Script backend is configured (runs under ahmed.nasser96.ai@gmail.com):
   // NOTE: Uses text/plain Content-Type to avoid CORS preflight failures on Apps Script redirects!
   if (CUSTOM_RESET_WEBHOOK_URL) {
     const resp = await fetch(CUSTOM_RESET_WEBHOOK_URL, {
