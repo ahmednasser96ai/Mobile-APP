@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v3.0.1 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v3.1.0 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -14,8 +14,9 @@ import {
 } from './catalog.js';
 import {
   initFirebaseAuth,
+  enterAsEmployee,
+  signInWithGoogleAdmin,
   signInCompanyUser,
-  signUpCompanyUser,
   sendCompanyPasswordReset,
   submitPasswordResetRequest,
   fetchPasswordResetRequests,
@@ -2583,7 +2584,7 @@ function renderRegisteredUsers() {
     const btns = [];
     if (!isMain) {
       if (viewerIsMain || !isAdm) {
-        btns.push(`<button type="button" class="btn btn-sm ${isBlk ? 'btn-green' : 'btn-red'}" data-user-toggle="${escHtml(u.uid)}" data-blocked="${isBlk ? '1' : '0'}">${isBlk ? 'Unblock' : 'Block'}</button>`);
+        btns.push(`<button type="button" class="btn btn-sm ${isBlk ? 'btn-green' : 'btn-red'}" data-user-toggle="${escHtml(u.uid)}" data-user-email="${escHtml(u.email || '')}" data-blocked="${isBlk ? '1' : '0'}">${isBlk ? 'Unblock' : 'Block'}</button>`);
       }
       if (viewerIsMain) {
         const nextRole = isAdm ? 'USER' : 'ADMIN';
@@ -2592,13 +2593,14 @@ function renderRegisteredUsers() {
       }
     }
 
+    const authTag = u.authType === 'email_only' ? ' • Email only' : '';
     return `<div class="user-row ${isBlk ? 'blocked' : ''}">
       <div class="user-meta">
         <div class="user-head">
           <span class="user-email">${escHtml(u.email || '')}</span>
           ${badge}
         </div>
-        <div class="user-sub">${escHtml(u.name || '')} • Last login: ${escHtml(lastDt)}</div>
+        <div class="user-sub">${escHtml(u.name || '')}${authTag} • Last login: ${escHtml(lastDt)}</div>
       </div>
       ${btns.length ? `<div class="user-actions">${btns.join('')}</div>` : ''}
     </div>`;
@@ -2676,7 +2678,8 @@ function applyAuthStateUi(state) {
   if (state.status === 'authenticated') {
     overlay.hidden = true;
     signOutBtn.hidden = false;
-    signOutBtn.title = `Sign out (${state.user.email})`;
+    const labelEmail = state.email || (state.user && state.user.email) || 'Company User';
+    signOutBtn.title = `Sign out (${labelEmail})`;
     applyAdminVisibility(state.isAdmin);
     if (state.isAdmin) {
       loadRegisteredUsers();
@@ -2693,33 +2696,74 @@ function applyAuthStateUi(state) {
 }
 
 function setupAuthGate() {
-  const setMode = mode => {
-    _authMode = mode;
-    $('btnAuthModeIn').classList.toggle('active', mode === 'in');
-    $('btnAuthModeUp').classList.toggle('active', mode === 'up');
-    $('authNameWrap').hidden = (mode !== 'up');
-    $('btnAuthSubmit').textContent = (mode === 'up') ? 'Create Company Account' : 'Sign In';
-    $('btnAuthForgot').hidden = (mode === 'up');
+  const setAuthTab = tab => {
+    const isAdminTab = tab === 'admin';
+    $('btnAuthModeEmp').classList.toggle('active', !isAdminTab);
+    $('btnAuthModeAdmin').classList.toggle('active', isAdminTab);
+    $('authEmpPanel').hidden = isAdminTab;
+    $('authAdminPanel').hidden = !isAdminTab;
     $('authResetHelp').hidden = true;
     setAuthMsg('');
   };
 
-  $('btnAuthModeIn').addEventListener('click', () => setMode('in'));
-  $('btnAuthModeUp').addEventListener('click', () => setMode('up'));
+  $('btnAuthModeEmp').addEventListener('click', () => setAuthTab('emp'));
+  $('btnAuthModeAdmin').addEventListener('click', () => setAuthTab('admin'));
 
-  const submitAuth = async () => {
+  // 1) Passwordless Employee Access (@kamamanufacturing.com email only)
+  const submitEmployee = async () => {
+    const name = $('authEmpName').value.trim();
+    const email = $('authEmpEmail').value.trim();
+    setAuthMsg('');
+    $('authResetHelp').hidden = true;
+    $('btnEmpEnter').disabled = true;
+    try {
+      await enterAsEmployee(email, name);
+    } catch (err) {
+      if (err && err.code === 'kama/admin-must-verify') {
+        setAuthTab('admin');
+        $('authEmail').value = email;
+        setAuthMsg('Admin accounts require verified Google or Password sign-in.', false);
+      } else {
+        setAuthMsg(formatFirebaseError(err), false);
+      }
+    } finally {
+      $('btnEmpEnter').disabled = false;
+    }
+  };
+
+  $('btnEmpEnter').addEventListener('click', submitEmployee);
+  ['authEmpName', 'authEmpEmail'].forEach(id => {
+    $(id).addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitEmployee();
+      }
+    });
+  });
+
+  // 2) Protected Admin Sign In: Google SSO (1-tap, free on Spark Plan)
+  $('btnAdminGoogle').addEventListener('click', async () => {
+    setAuthMsg('');
+    $('authResetHelp').hidden = true;
+    $('btnAdminGoogle').disabled = true;
+    try {
+      await signInWithGoogleAdmin();
+    } catch (err) {
+      setAuthMsg(formatFirebaseError(err), false);
+    } finally {
+      $('btnAdminGoogle').disabled = false;
+    }
+  });
+
+  // 3) Protected Admin Sign In: Email + Password
+  const submitAdminPass = async () => {
     const email = $('authEmail').value.trim();
     const pass = $('authPass').value;
-    const name = $('authName').value.trim();
     setAuthMsg('');
     $('authResetHelp').hidden = true;
     $('btnAuthSubmit').disabled = true;
     try {
-      if (_authMode === 'up') {
-        await signUpCompanyUser(email, pass, name);
-      } else {
-        await signInCompanyUser(email, pass);
-      }
+      await signInCompanyUser(email, pass);
     } catch (err) {
       setAuthMsg(formatFirebaseError(err), false);
     } finally {
@@ -2727,12 +2771,12 @@ function setupAuthGate() {
     }
   };
 
-  $('btnAuthSubmit').addEventListener('click', submitAuth);
-  ['authName', 'authEmail', 'authPass'].forEach(id => {
+  $('btnAuthSubmit').addEventListener('click', submitAdminPass);
+  ['authEmail', 'authPass'].forEach(id => {
     $(id).addEventListener('keydown', e => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        submitAuth();
+        submitAdminPass();
       }
     });
   });
@@ -2748,7 +2792,7 @@ function setupAuthGate() {
         setAuthMsg(`Reset link sent from ${MAIN_ADMIN_EMAIL} ✓ Check your Inbox & Junk folder.`, true);
         $('authResetHelp').hidden = true;
       } else {
-        setAuthMsg('Reset request submitted. If you do not see the email within 2 minutes, check Junk / Microsoft 365 Quarantine or request help from Admin below.', true);
+        setAuthMsg('Reset request submitted. Check Inbox & Junk. If you are Main Admin, you can also sign in directly with Google above.', true);
         $('authResetHelp').hidden = false;
       }
     } catch (err) {
@@ -2764,7 +2808,7 @@ function setupAuthGate() {
     const btn = $('btnAuthNotifyAdmin');
     btn.disabled = true;
     try {
-      await submitPasswordResetRequest(email, 'Did not receive Firebase reset email (@kamamanufacturing.com)');
+      await submitPasswordResetRequest(email, 'Admin/user requested password reset help');
       setAuthMsg('Your request has been sent to the Admin panel ✓ You can also email Admin directly below.', true);
     } catch (err) {
       const code = String((err && err.code) || '').toLowerCase();
@@ -2780,9 +2824,9 @@ function setupAuthGate() {
 
   $('btnAuthEmailAdmin').addEventListener('click', () => {
     const email = $('authEmail').value.trim();
-    const subject = encodeURIComponent(`KAMA Mobile APP - Password Reset Request (${email || 'User'})`);
+    const subject = encodeURIComponent(`KAMA Mobile APP - Password Reset Request (${email || 'Admin'})`);
     const body = encodeURIComponent(
-      `Hello Admin,\n\nI did not receive the password reset email on my company inbox (blocked by Microsoft 365 filter).\nAccount email: ${email || '(enter your @kamamanufacturing.com email)'}\n\nPlease help reset my password.\nThank you.`
+      `Hello Admin,\n\nI did not receive the password reset email.\nAccount email: ${email || '(enter your email)'}\n\nPlease help reset my password.\nThank you.`
     );
     window.location.href = `mailto:${MAIN_ADMIN_EMAIL}?subject=${subject}&body=${body}`;
   });
@@ -2833,7 +2877,7 @@ function setupAuthGate() {
     if (mailBtn) {
       const targetEmail = mailBtn.dataset.resetMail;
       const subj = encodeURIComponent('KAMA Mobile APP - Password Reset Help');
-      const body = encodeURIComponent(`Hello,\n\nWe received your password reset request for ${targetEmail}.\nPlease check your Microsoft 365 Junk/Quarantine or reply here so we can send you a fresh reset link.\n\nRegards,\nKAMA Admin`);
+      const body = encodeURIComponent(`Hello,\n\nWe received your password reset request for ${targetEmail}.\nPlease check your Junk/Quarantine or reply here so we can assist.\n\nRegards,\nKAMA Admin`);
       window.open(`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(targetEmail)}&su=${subj}&body=${body}`, '_blank', 'noopener,noreferrer');
       return;
     }
@@ -2904,10 +2948,11 @@ function setupAuthGate() {
     const blkBtn = e.target.closest('[data-user-toggle]');
     if (!blkBtn) return;
     const uid = blkBtn.dataset.userToggle;
+    const uEmail = blkBtn.dataset.userEmail || '';
     const currentlyBlocked = blkBtn.dataset.blocked === '1';
     blkBtn.disabled = true;
     try {
-      await setUserBlockedStatus(uid, !currentlyBlocked);
+      await setUserBlockedStatus(uid, !currentlyBlocked, uEmail);
       showToast(currentlyBlocked ? 'User unblocked ✓' : 'User blocked ✓');
       await loadRegisteredUsers();
     } catch (err) {

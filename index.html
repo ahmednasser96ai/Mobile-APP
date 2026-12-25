@@ -19,44 +19,64 @@
 </head>
 <body>
 
-  <!-- AUTH GATE OVERLAY (Firebase Company Login) -->
+  <!-- AUTH GATE OVERLAY (Employee Email-Only + Protected Admin Login) -->
   <div class="auth-overlay" id="authOverlay">
     <div class="auth-card">
       <div class="auth-head">
         <img src="./logo.png" alt="KAMA Logo" width="48" height="48" style="border-radius:10px;">
         <div>
           <h2 class="auth-title">kama mobile APP</h2>
-          <div class="auth-sub">Construction Sector • v3.0.1 • Company Access</div>
+          <div class="auth-sub">Construction Sector • v3.1.0 • Company Access</div>
         </div>
       </div>
 
       <div id="authFormView">
         <div class="seg-group" style="margin-bottom:14px;">
-          <button type="button" class="seg-btn active" id="btnAuthModeIn">Sign In</button>
-          <button type="button" class="seg-btn" id="btnAuthModeUp">Create Account</button>
+          <button type="button" class="seg-btn active" id="btnAuthModeEmp">Employee Access</button>
+          <button type="button" class="seg-btn" id="btnAuthModeAdmin">Admin Sign In</button>
         </div>
 
-        <div class="field" id="authNameWrap" style="margin-bottom:10px;" hidden>
-          <label for="authName">Full Name</label>
-          <input type="text" id="authName" placeholder="e.g. Mohamed Ali" autocomplete="name">
+        <!-- EMPLOYEE VIEW: NO PASSWORD -->
+        <div id="authEmpPanel">
+          <div class="auth-hint" style="margin-bottom:10px;">
+            Enter your <b>@kamamanufacturing.com</b> email for instant access — no password needed.
+          </div>
+          <div class="field" style="margin-bottom:10px;">
+            <label for="authEmpName">Full Name (Optional)</label>
+            <input type="text" id="authEmpName" placeholder="e.g. Mohamed Ali" autocomplete="name">
+          </div>
+          <div class="field" style="margin-bottom:12px;">
+            <label for="authEmpEmail">Company Email (@kamamanufacturing.com)</label>
+            <input type="email" id="authEmpEmail" class="mono" placeholder="name@kamamanufacturing.com" autocomplete="email">
+          </div>
+          <button type="button" class="btn btn-blue btn-full" id="btnEmpEnter" style="margin-bottom:8px;">Enter App →</button>
         </div>
 
-        <div class="field" style="margin-bottom:10px;">
-          <label for="authEmail">Company Email (@kamamanufacturing.com)</label>
-          <input type="email" id="authEmail" class="mono" placeholder="name@kamamanufacturing.com" autocomplete="email">
-        </div>
-
-        <div class="field" style="margin-bottom:12px;">
-          <label for="authPass">Password</label>
-          <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password">
+        <!-- ADMIN VIEW: PROTECTED (GOOGLE SSO OR PASSWORD) -->
+        <div id="authAdminPanel" hidden>
+          <button type="button" class="btn btn-google btn-full" id="btnAdminGoogle" style="margin-bottom:10px;">
+            <span aria-hidden="true" class="g-mark">G</span>
+            <span>Continue with Google (Admin)</span>
+          </button>
+          <div class="auth-divider"><span>OR USE PASSWORD</span></div>
+          <div class="field" style="margin-bottom:10px;">
+            <label for="authEmail">Admin Email</label>
+            <input type="email" id="authEmail" class="mono" placeholder="ahmed9696nasser@gmail.com" autocomplete="email">
+          </div>
+          <div class="field" style="margin-bottom:12px;">
+            <label for="authPass">Password</label>
+            <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password">
+          </div>
+          <button type="button" class="btn btn-blue btn-full" id="btnAuthSubmit" style="margin-bottom:8px;">Sign In as Admin</button>
+          <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot" style="margin-bottom:8px;">Forgot Password?</button>
         </div>
 
         <div class="auth-msg" id="authMsg" hidden></div>
 
         <div class="auth-help-box" id="authResetHelp" hidden>
           <div>
-            <b>Email blocked by company filter?</b><br>
-            Microsoft 365 may place Firebase reset emails in <b>Junk Email</b> or
+            <b>Didn't receive the reset email?</b><br>
+            Check <b>Junk Email</b> or Microsoft 365
             <a href="https://security.microsoft.com/quarantine" target="_blank" rel="noopener noreferrer">Quarantine</a>.
           </div>
           <div class="auth-help-actions">
@@ -65,8 +85,6 @@
           </div>
         </div>
 
-        <button type="button" class="btn btn-blue btn-full" id="btnAuthSubmit" style="margin-bottom:8px;">Sign In</button>
-        <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot" style="margin-bottom:6px;">Forgot Password?</button>
         <button type="button" class="btn btn-sm btn-full" id="btnAuthClearCache" style="opacity:0.85;">🔄 Update App / Clear Cache</button>
       </div>
     </div>
@@ -84,7 +102,7 @@
       <div class="brand-txt">
         <h1 class="brand-title">kama mobile APP</h1>
         <div class="brand-sector" style="font-size:11px;opacity:.85">Construction Sector</div>
-        <div class="brand-sub"><span>v3.0.1</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+        <div class="brand-sub"><span>v3.1.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       </div>
     </div>
     <div class="top-right">
