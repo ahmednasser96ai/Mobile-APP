@@ -1,5 +1,7 @@
-kama Mobile APP v1.0.21 (Clean Mobile UI & User Card Layout Fix)
-================================================================
+kama Mobile APP v2.0.0 (Instant Company Access + Auto User Registry)
+====================================================================
 1. Upload all 21 files directly to your GitHub repository root (no subfolders needed).
-2. What's New in v1.0.21:
-   - Fixed Registered Mobile Users card layout: email now displays cleanly on a single line with a styled status pill badge (MAIN ADMIN / ADMIN / PENDING / USER / BLOCKED), and action buttons sit on a dedicated bottom row.
+2. What's New in v2.0.0:
+   - Instant Access: Any @kamamanufacturing.com employee can sign up and enter the app immediately without waiting for Admin approval.
+   - Auto User Registry: Every registered employee appears automatically in Admin -> Registered Mobile Users.
+   - Full Main Admin Control: ahmed9696nasser@gmail.com can Block/Unblock, Promote/Demote Admins, or Delete any user.

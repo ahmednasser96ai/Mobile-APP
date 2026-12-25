@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.21 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v2.0.0 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -2562,20 +2562,16 @@ async function loadRegisteredUsers() {
       const isMain = isMainAdminEmail(u.email);
       const isAdm = isMain || String(u.role || '').toUpperCase() === 'ADMIN';
       const isBlk = Boolean(u.blocked);
-      const isApp = isMain || Boolean(u.approved);
       const lastDt = u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '—';
 
       let badge = '<span class="badge b-info">USER</span>';
       if (isMain) badge = '<span class="badge b-ok">MAIN ADMIN</span>';
       else if (isBlk) badge = '<span class="badge b-bad">BLOCKED</span>';
-      else if (!isApp) badge = '<span class="badge b-warn">PENDING</span>';
       else if (isAdm) badge = '<span class="badge b-ok">ADMIN</span>';
 
       const btns = [];
       if (!isMain) {
-        if (!isApp && !isBlk) {
-          btns.push(`<button type="button" class="btn btn-sm btn-green" data-user-approve="${escHtml(u.uid)}">✅ Approve</button>`);
-        } else if (viewerIsMain || !isAdm) {
+        if (viewerIsMain || !isAdm) {
           btns.push(`<button type="button" class="btn btn-sm ${isBlk ? 'btn-green' : 'btn-red'}" data-user-toggle="${escHtml(u.uid)}" data-blocked="${isBlk ? '1' : '0'}">${isBlk ? 'Unblock' : 'Block'}</button>`);
         }
         if (viewerIsMain) {

@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.0.21 — Firebase Auth & Main Admin Role Management
+// KAMA Mobile APP v2.0.0 — Firebase Auth & Main Admin Role Management
 // ============================================================================
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {
@@ -86,28 +86,20 @@ async function evaluateCurrentUser(user) {
   }
 
   const mainAdminFlag = isMainAdminEmail(email);
-  let approved = mainAdminFlag;
   let blocked = false;
   let isAdminFlag = mainAdminFlag;
 
   try {
     const profile = await syncUserProfileToFirestore(user);
-    approved = mainAdminFlag ? true : Boolean(profile && profile.approved);
     blocked = mainAdminFlag ? false : Boolean(profile && profile.blocked);
     isAdminFlag = mainAdminFlag ? true : (String(profile && profile.role || '').toUpperCase() === 'ADMIN');
-  } catch (err) {
+  } catch {
+    // Offline fallback: allow authenticated company user, preserve cached admin state
     if (mainAdminFlag) {
-      approved = true;
       blocked = false;
       isAdminFlag = true;
     } else {
-      const cachedOk = localStorage.getItem('kama_approved_uid') === user.uid;
-      if (cachedOk) {
-        approved = true;
-        isAdminFlag = localStorage.getItem('kama_admin_uid') === user.uid;
-      } else {
-        return { status: 'pending', user, isAdmin: false, isMainAdmin: false, blocked: false, error: formatFirebaseError(err) };
-      }
+      isAdminFlag = localStorage.getItem('kama_admin_uid') === user.uid;
     }
   }
 
@@ -116,12 +108,6 @@ async function evaluateCurrentUser(user) {
     localStorage.removeItem('kama_admin_uid');
     try { await signOut(auth); } catch {}
     return { status: 'signed_out', user: null, isAdmin: false, isMainAdmin: false, blocked: true, error: 'Your account has been suspended by the administrator.' };
-  }
-
-  if (!approved && !mainAdminFlag) {
-    localStorage.removeItem('kama_approved_uid');
-    localStorage.removeItem('kama_admin_uid');
-    return { status: 'pending', user, isAdmin: false, isMainAdmin: false, blocked: false };
   }
 
   localStorage.setItem('kama_approved_uid', user.uid);
@@ -168,12 +154,12 @@ export async function syncUserProfileToFirestore(user) {
       email,
       name: user.displayName || email.split('@')[0],
       role: defaultRole,
-      approved: mainAdminFlag,
+      approved: true,
       blocked: false,
       createdAt: nowIso,
       lastLoginAt: nowIso
     });
-    return { approved: mainAdminFlag, blocked: false, role: defaultRole };
+    return { approved: true, blocked: false, role: defaultRole };
   }
 }
 
@@ -222,14 +208,14 @@ export async function fetchAllRegisteredUsers() {
   snap.forEach(d => {
     list.push({ uid: d.id, ...(d.data() || {}) });
   });
-  // Sort: Pending first, then Main Admin, then Admins, then most recent login
+  // Sort: Main Admin first, then Admins, then most recent login
   list.sort((a, b) => {
     const aMain = isMainAdminEmail(a.email) ? 1 : 0;
     const bMain = isMainAdminEmail(b.email) ? 1 : 0;
-    const aPend = (!a.approved && !aMain) ? 0 : 1;
-    const bPend = (!b.approved && !bMain) ? 0 : 1;
-    if (aPend !== bPend) return aPend - bPend;
     if (aMain !== bMain) return bMain - aMain;
+    const aAdm = String(a.role || '').toUpperCase() === 'ADMIN' ? 1 : 0;
+    const bAdm = String(b.role || '').toUpperCase() === 'ADMIN' ? 1 : 0;
+    if (aAdm !== bAdm) return bAdm - aAdm;
     return String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || ''));
   });
   return list;
