@@ -43,7 +43,7 @@ export const MAIN_ADMIN_EMAIL = 'ahmed.nasser96.ai@gmail.com';
 
 // Paste your FREE Google Apps Script Web App URL here after following
 // FREE_GMAIL_RESET_APPS_SCRIPT_AR.md (executes under ahmed.nasser96.ai@gmail.com):
-export const CUSTOM_RESET_WEBHOOK_URL = '';
+export const CUSTOM_RESET_WEBHOOK_URL = 'https://script.google.com/macros/s/AKfycbzHYkYDRhOIMvHfcOpdkfBVQO3Sbbrhozj7cAyLJm2i5aSYFzf13qwSYW3thE5WCB99UA/exec';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyBf2L-8OcuLB7vGeakNPTuZ7wCycxcDdVk',
