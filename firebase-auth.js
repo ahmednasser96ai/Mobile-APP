@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v2.0.0 — Firebase Auth & Main Admin Role Management
+// KAMA Mobile APP v3.0.0 — Firebase Auth & Main Admin Role Management
 // ============================================================================
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {
@@ -124,9 +124,6 @@ export function initFirebaseAuth(callback) {
   });
 }
 
-export async function recheckApprovalStatus() {
-  return evaluateCurrentUser(auth.currentUser);
-}
 
 export async function syncUserProfileToFirestore(user) {
   if (!user || !user.uid) return { approved: false, blocked: false, role: 'USER' };
@@ -221,10 +218,6 @@ export async function fetchAllRegisteredUsers() {
   return list;
 }
 
-export async function setUserApprovedStatus(uid, approved) {
-  const ref = doc(db, 'users', uid);
-  await updateDoc(ref, { approved: Boolean(approved), blocked: false });
-}
 
 export async function setUserBlockedStatus(uid, blocked) {
   const ref = doc(db, 'users', uid);

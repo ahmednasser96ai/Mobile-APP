@@ -22,7 +22,7 @@
         <img src="./logo.png" alt="KAMA Logo" width="48" height="48" style="border-radius:10px;">
         <div>
           <h2 class="auth-title">kama mobile APP</h2>
-          <div class="auth-sub">Construction Sector • v2.0.0 • Company Access</div>
+          <div class="auth-sub">Construction Sector • v3.0.0 • Company Access</div>
         </div>
       </div>
 
@@ -51,16 +51,10 @@
         <div class="auth-msg" id="authMsg" hidden></div>
 
         <button type="button" class="btn btn-blue btn-full" id="btnAuthSubmit" style="margin-bottom:8px;">Sign In</button>
-        <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot">Forgot Password?</button>
+        <button type="button" class="btn btn-sm btn-full" id="btnAuthForgot" style="margin-bottom:6px;">Forgot Password?</button>
+        <button type="button" class="btn btn-sm btn-full" id="btnAuthClearCache" style="opacity:0.85;">🔄 Update App / Clear Cache</button>
       </div>
-
-      <!-- PENDING ADMIN APPROVAL VIEW -->
-      <div id="authPendingView" hidden>
-        <div class="sec-note" style="margin-bottom:12px;">
-          ⏳ Your account (<b id="lblPendingEmail"></b>) is <b>pending Admin approval</b>.<br>
-          Once the administrator approves your account, tap <b>Check Approval Status</b> to enter.
-        </div>
-        <div class="auth-msg" id="authPendingMsg" hidden></div>
+    <div class="auth-msg" id="authPendingMsg" hidden></div>
         <button type="button" class="btn btn-green btn-full" id="btnAuthCheckApproval" style="margin-bottom:8px;">🔄 Check Approval Status</button>
         <button type="button" class="btn btn-sm btn-red btn-full" id="btnAuthPendingOut">Sign Out</button>
       </div>
@@ -83,7 +77,7 @@
       <div class="brand-txt">
         <h1 class="brand-title">kama mobile APP</h1>
         <div class="brand-sector" style="font-size:11px;opacity:.85">Construction Sector</div>
-        <div class="brand-sub"><span>v2.0.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+        <div class="brand-sub"><span>v3.0.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       </div>
     </div>
     <div class="top-right">
@@ -501,6 +495,9 @@
         </div>
         <div class="sec-note" style="margin-bottom:8px;">
           Every employee who signs up with <b>@kamamanufacturing.com</b> appears here automatically. Every employee who signs up enters immediately and appears here automatically. Main Admin (<b>ahmed9696nasser@gmail.com</b>) can Block, Promote/Demote Admins, or Delete users.
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <input type="search" id="userSearch" placeholder="🔍 Search users by name, email, or role..." autocomplete="off">
         </div>
         <div id="usersList"></div>
       </div>

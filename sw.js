@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kama-cad-mobile-v2-0-0';
+const CACHE_NAME = 'kama-cad-mobile-v3-0-0';
 
 const CRITICAL_ASSETS = [
   './',
@@ -23,7 +23,10 @@ const OPTIONAL_ASSETS = [
   './icon-maskable-512.png',
   './xlsx.full.min.js',
   './pdf.min.js',
-  './pdf.worker.min.js'
+  './pdf.worker.min.js',
+  'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js',
+  'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js',
+  'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js'
 ];
 
 async function cacheUrl(cache, url) {
@@ -70,10 +73,12 @@ self.addEventListener('fetch', event => {
   if (url.hostname === 'gist.githubusercontent.com' || url.hostname === 'api.github.com') {
     return;
   }
-  // Cache Tesseract.js OCR engine & language models for offline reuse after first OCR run
+  // Cache Tesseract.js OCR engine & Firebase SDK modules for 100% offline reuse
   const isOcrAsset = url.hostname === 'cdn.jsdelivr.net' &&
     (url.pathname.includes('tesseract') || url.pathname.includes('tessdata'));
-  if (url.origin !== self.location.origin && !isOcrAsset) return;
+  const isFirebaseSdk = url.hostname === 'www.gstatic.com' &&
+    url.pathname.startsWith('/firebasejs/');
+  if (url.origin !== self.location.origin && !isOcrAsset && !isFirebaseSdk) return;
 
   // Atomic Cache-First scoped strictly to THIS version's CACHE_NAME (prevents HTML/JS version skew!)
   event.respondWith((async () => {

@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v2.0.0 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v3.0.0 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -14,13 +14,11 @@ import {
 } from './catalog.js';
 import {
   initFirebaseAuth,
-  recheckApprovalStatus,
   signInCompanyUser,
   signUpCompanyUser,
   sendCompanyPasswordReset,
   signOutCompanyUser,
   fetchAllRegisteredUsers,
-  setUserApprovedStatus,
   setUserBlockedStatus,
   setUserRoleStatus,
   deleteUserRecord,
@@ -2545,53 +2543,70 @@ function setAuthMsg(text, isOk = false, targetId = 'authMsg') {
   el.hidden = false;
 }
 
-async function loadRegisteredUsers() {
+function renderRegisteredUsers() {
   const listEl = $('usersList');
   const cntEl = $('lblUsersCnt');
   if (!listEl) return;
+  const allUsers = Array.isArray(STATE.registeredUsers) ? STATE.registeredUsers : [];
+  if (cntEl) cntEl.textContent = String(allUsers.length);
+
+  const q = ($('userSearch') ? $('userSearch').value : '').trim().toLowerCase();
+  const users = q
+    ? allUsers.filter(u => {
+        const hay = `${u.email || ''} ${u.name || ''} ${u.role || ''} ${u.blocked ? 'blocked' : ''}`.toLowerCase();
+        return hay.includes(q);
+      })
+    : allUsers;
+
+  if (users.length === 0) {
+    listEl.innerHTML = `<div class="muted" style="padding:8px;">${q ? 'No matching users found.' : 'No registered users yet.'}</div>`;
+    return;
+  }
+
+  const viewerIsMain = Boolean(STATE.isMainAdmin);
+  listEl.innerHTML = users.map(u => {
+    const isMain = isMainAdminEmail(u.email);
+    const isAdm = isMain || String(u.role || '').toUpperCase() === 'ADMIN';
+    const isBlk = Boolean(u.blocked);
+    const lastDt = u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '—';
+
+    let badge = '<span class="badge b-info">USER</span>';
+    if (isMain) badge = '<span class="badge b-ok">MAIN ADMIN</span>';
+    else if (isBlk) badge = '<span class="badge b-bad">BLOCKED</span>';
+    else if (isAdm) badge = '<span class="badge b-ok">ADMIN</span>';
+
+    const btns = [];
+    if (!isMain) {
+      if (viewerIsMain || !isAdm) {
+        btns.push(`<button type="button" class="btn btn-sm ${isBlk ? 'btn-green' : 'btn-red'}" data-user-toggle="${escHtml(u.uid)}" data-blocked="${isBlk ? '1' : '0'}">${isBlk ? 'Unblock' : 'Block'}</button>`);
+      }
+      if (viewerIsMain) {
+        const nextRole = isAdm ? 'USER' : 'ADMIN';
+        btns.push(`<button type="button" class="btn btn-sm btn-sky" data-user-role="${escHtml(u.uid)}" data-next-role="${nextRole}">${isAdm ? '⬇ Remove Admin' : '⭐ Make Admin'}</button>`);
+        btns.push(`<button type="button" class="btn btn-sm btn-red" data-user-delete="${escHtml(u.uid)}" data-user-email="${escHtml(u.email || '')}" title="Delete user">🗑️</button>`);
+      }
+    }
+
+    return `<div class="user-row ${isBlk ? 'blocked' : ''}">
+      <div class="user-meta">
+        <div class="user-head">
+          <span class="user-email">${escHtml(u.email || '')}</span>
+          ${badge}
+        </div>
+        <div class="user-sub">${escHtml(u.name || '')} • Last login: ${escHtml(lastDt)}</div>
+      </div>
+      ${btns.length ? `<div class="user-actions">${btns.join('')}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+async function loadRegisteredUsers() {
+  const listEl = $('usersList');
+  if (!listEl) return;
   listEl.innerHTML = '<div class="muted" style="padding:8px;">Loading users...</div>';
   try {
-    const users = await fetchAllRegisteredUsers();
-    if (cntEl) cntEl.textContent = String(users.length);
-    if (users.length === 0) {
-      listEl.innerHTML = '<div class="muted" style="padding:8px;">No registered users yet.</div>';
-      return;
-    }
-    const viewerIsMain = Boolean(STATE.isMainAdmin);
-    listEl.innerHTML = users.map(u => {
-      const isMain = isMainAdminEmail(u.email);
-      const isAdm = isMain || String(u.role || '').toUpperCase() === 'ADMIN';
-      const isBlk = Boolean(u.blocked);
-      const lastDt = u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '—';
-
-      let badge = '<span class="badge b-info">USER</span>';
-      if (isMain) badge = '<span class="badge b-ok">MAIN ADMIN</span>';
-      else if (isBlk) badge = '<span class="badge b-bad">BLOCKED</span>';
-      else if (isAdm) badge = '<span class="badge b-ok">ADMIN</span>';
-
-      const btns = [];
-      if (!isMain) {
-        if (viewerIsMain || !isAdm) {
-          btns.push(`<button type="button" class="btn btn-sm ${isBlk ? 'btn-green' : 'btn-red'}" data-user-toggle="${escHtml(u.uid)}" data-blocked="${isBlk ? '1' : '0'}">${isBlk ? 'Unblock' : 'Block'}</button>`);
-        }
-        if (viewerIsMain) {
-          const nextRole = isAdm ? 'USER' : 'ADMIN';
-          btns.push(`<button type="button" class="btn btn-sm btn-sky" data-user-role="${escHtml(u.uid)}" data-next-role="${nextRole}">${isAdm ? '⬇ Remove Admin' : '⭐ Make Admin'}</button>`);
-          btns.push(`<button type="button" class="btn btn-sm btn-red" data-user-delete="${escHtml(u.uid)}" data-user-email="${escHtml(u.email || '')}" title="Delete user">🗑️</button>`);
-        }
-      }
-
-      return `<div class="user-row ${isBlk ? 'blocked' : ''}">
-        <div class="user-meta">
-          <div class="user-head">
-            <span class="user-email">${escHtml(u.email || '')}</span>
-            ${badge}
-          </div>
-          <div class="user-sub">${escHtml(u.name || '')} • Last login: ${escHtml(lastDt)}</div>
-        </div>
-        ${btns.length ? `<div class="user-actions">${btns.join('')}</div>` : ''}
-      </div>`;
-    }).join('');
+    STATE.registeredUsers = await fetchAllRegisteredUsers();
+    renderRegisteredUsers();
   } catch (err) {
     listEl.innerHTML = `<div class="muted" style="padding:8px;">${escHtml(formatFirebaseError(err))}</div>`;
   }
@@ -2600,7 +2615,6 @@ async function loadRegisteredUsers() {
 function applyAuthStateUi(state) {
   const overlay = $('authOverlay');
   const formView = $('authFormView');
-  const pendingView = $('authPendingView');
   const signOutBtn = $('btnSignOut');
 
   STATE.isMainAdmin = Boolean(state.isMainAdmin);
@@ -2619,17 +2633,8 @@ function applyAuthStateUi(state) {
   applyAdminVisibility(false);
   signOutBtn.hidden = true;
   overlay.hidden = false;
-
-  if (state.status === 'pending') {
-    formView.hidden = true;
-    pendingView.hidden = false;
-    $('lblPendingEmail').textContent = state.user ? state.user.email : '';
-    if (state.error) setAuthMsg(state.error, false, 'authPendingMsg');
-  } else {
-    pendingView.hidden = true;
-    formView.hidden = false;
-    if (state.error) setAuthMsg(state.error, false, 'authMsg');
-  }
+  formView.hidden = false;
+  if (state.error) setAuthMsg(state.error, false, 'authMsg');
 }
 
 function setupAuthGate() {
@@ -2676,23 +2681,24 @@ function setupAuthGate() {
     }
   });
 
-  $('btnAuthCheckApproval').addEventListener('click', async () => {
-    setAuthMsg('', false, 'authPendingMsg');
-    $('btnAuthCheckApproval').disabled = true;
+  $('btnAuthClearCache').addEventListener('click', async () => {
+    const btn = $('btnAuthClearCache');
+    btn.disabled = true;
+    setAuthMsg('Clearing cache and checking for updates...', true);
     try {
-      const state = await recheckApprovalStatus();
-      applyAuthStateUi(state);
-      if (state.status === 'pending') {
-        setAuthMsg('Still waiting for Admin approval. Please try again shortly.', false, 'authPendingMsg');
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(r => r.unregister()));
       }
-    } catch (err) {
-      setAuthMsg(formatFirebaseError(err), false, 'authPendingMsg');
-    } finally {
-      $('btnAuthCheckApproval').disabled = false;
-    }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map(k => caches.delete(k)));
+      }
+    } catch {}
+    window.location.reload(true);
   });
 
-  $('btnAuthPendingOut').addEventListener('click', () => signOutCompanyUser());
+  $('userSearch').addEventListener('input', () => renderRegisteredUsers());
 
   $('btnSignOut').addEventListener('click', async () => {
     const ok = await appConfirm('Sign out of kama Mobile APP?', { title: 'Sign Out', confirmText: 'Sign Out', cancelText: 'Cancel' });
@@ -2702,20 +2708,6 @@ function setupAuthGate() {
   $('btnRefreshUsers').addEventListener('click', () => loadRegisteredUsers());
 
   $('usersList').addEventListener('click', async e => {
-    const appBtn = e.target.closest('[data-user-approve]');
-    if (appBtn) {
-      const uid = appBtn.dataset.userApprove;
-      appBtn.disabled = true;
-      try {
-        await setUserApprovedStatus(uid, true);
-        showToast('User approved ✓');
-        await loadRegisteredUsers();
-      } catch (err) {
-        showToast(formatFirebaseError(err));
-        appBtn.disabled = false;
-      }
-      return;
-    }
     const roleBtn = e.target.closest('[data-user-role]');
     if (roleBtn) {
       const uid = roleBtn.dataset.userRole;

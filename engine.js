@@ -1,5 +1,5 @@
 // ============================================================================
-// kama Mobile APP v2.0.0 — Pure Core Engine (Zero DOM Dependencies)
+// kama Mobile APP v3.0.0 — Pure Core Engine (Zero DOM Dependencies)
 // ============================================================================
 import {
   APP_VERSION,
