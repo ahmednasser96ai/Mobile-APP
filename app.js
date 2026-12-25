@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.0.19 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v1.0.20 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -22,8 +22,10 @@ import {
   fetchAllRegisteredUsers,
   setUserApprovedStatus,
   setUserBlockedStatus,
+  setUserRoleStatus,
+  deleteUserRecord,
   formatFirebaseError,
-  isAdminEmail
+  isMainAdminEmail
 } from './firebase-auth.js';
 import {
   escHtml,
@@ -2555,30 +2557,40 @@ async function loadRegisteredUsers() {
       listEl.innerHTML = '<div class="muted" style="padding:8px;">No registered users yet.</div>';
       return;
     }
+    const viewerIsMain = Boolean(STATE.isMainAdmin);
     listEl.innerHTML = users.map(u => {
-      const isAdm = isAdminEmail(u.email);
+      const isMain = isMainAdminEmail(u.email);
+      const isAdm = isMain || String(u.role || '').toUpperCase() === 'ADMIN';
       const isBlk = Boolean(u.blocked);
-      const isApp = isAdm || Boolean(u.approved);
+      const isApp = isMain || Boolean(u.approved);
       const lastDt = u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : '—';
+
       let badge = '<span class="badge b-info">USER</span>';
-      if (isAdm) badge = '<span class="badge b-ok">ADMIN</span>';
+      if (isMain) badge = '<span class="badge b-ok">MAIN ADMIN</span>';
       else if (isBlk) badge = '<span class="badge b-bad">BLOCKED</span>';
       else if (!isApp) badge = '<span class="badge b-warn">PENDING</span>';
+      else if (isAdm) badge = '<span class="badge b-ok">ADMIN</span>';
 
-      let actions = '';
-      if (!isAdm) {
+      const btns = [];
+      if (!isMain) {
         if (!isApp && !isBlk) {
-          actions = `<button type="button" class="btn btn-sm btn-green" data-user-approve="${escHtml(u.uid)}">✅ Approve</button>`;
-        } else {
-          actions = `<button type="button" class="btn btn-sm ${isBlk ? 'btn-green' : 'btn-red'}" data-user-toggle="${escHtml(u.uid)}" data-blocked="${isBlk ? '1' : '0'}">${isBlk ? 'Unblock' : 'Block'}</button>`;
+          btns.push(`<button type="button" class="btn btn-sm btn-green" data-user-approve="${escHtml(u.uid)}">✅ Approve</button>`);
+        } else if (viewerIsMain || !isAdm) {
+          btns.push(`<button type="button" class="btn btn-sm ${isBlk ? 'btn-green' : 'btn-red'}" data-user-toggle="${escHtml(u.uid)}" data-blocked="${isBlk ? '1' : '0'}">${isBlk ? 'Unblock' : 'Block'}</button>`);
+        }
+        if (viewerIsMain) {
+          const nextRole = isAdm ? 'USER' : 'ADMIN';
+          btns.push(`<button type="button" class="btn btn-sm btn-sky" data-user-role="${escHtml(u.uid)}" data-next-role="${nextRole}">${isAdm ? '⬇ Remove Admin' : '⭐ Make Admin'}</button>`);
+          btns.push(`<button type="button" class="btn btn-sm btn-red" data-user-delete="${escHtml(u.uid)}" data-user-email="${escHtml(u.email || '')}" title="Delete user">🗑️</button>`);
         }
       }
-      return `<div class="user-row ${isBlk ? 'blocked' : ''}">
+
+      return `<div class="user-row ${isBlk ? 'blocked' : ''}" style="flex-wrap:wrap;">
         <div class="user-meta">
           <div class="user-email">${escHtml(u.email || '')} ${badge}</div>
           <div class="user-sub">${escHtml(u.name || '')} • Last login: ${escHtml(lastDt)}</div>
         </div>
-        ${actions}
+        ${btns.length ? `<div class="btn-row" style="gap:6px;flex-wrap:wrap;">${btns.join('')}</div>` : ''}
       </div>`;
     }).join('');
   } catch (err) {
@@ -2591,6 +2603,8 @@ function applyAuthStateUi(state) {
   const formView = $('authFormView');
   const pendingView = $('authPendingView');
   const signOutBtn = $('btnSignOut');
+
+  STATE.isMainAdmin = Boolean(state.isMainAdmin);
 
   if (state.status === 'authenticated') {
     overlay.hidden = true;
@@ -2700,6 +2714,42 @@ function setupAuthGate() {
       } catch (err) {
         showToast(formatFirebaseError(err));
         appBtn.disabled = false;
+      }
+      return;
+    }
+    const roleBtn = e.target.closest('[data-user-role]');
+    if (roleBtn) {
+      const uid = roleBtn.dataset.userRole;
+      const nextRole = roleBtn.dataset.nextRole;
+      roleBtn.disabled = true;
+      try {
+        await setUserRoleStatus(uid, nextRole);
+        showToast(nextRole === 'ADMIN' ? 'User promoted to ADMIN ✓' : 'Admin removed (set to USER) ✓');
+        await loadRegisteredUsers();
+      } catch (err) {
+        showToast(formatFirebaseError(err));
+        roleBtn.disabled = false;
+      }
+      return;
+    }
+    const delBtn = e.target.closest('[data-user-delete]');
+    if (delBtn) {
+      const uid = delBtn.dataset.userDelete;
+      const uEmail = delBtn.dataset.userEmail || 'this user';
+      const ok = await appConfirm(`Delete ${uEmail} from the app? They will lose access immediately and require approval again if they sign in.`, {
+        title: 'Delete User',
+        confirmText: 'Delete',
+        cancelText: 'Cancel'
+      });
+      if (!ok) return;
+      delBtn.disabled = true;
+      try {
+        await deleteUserRecord(uid);
+        showToast('User deleted ✓');
+        await loadRegisteredUsers();
+      } catch (err) {
+        showToast(formatFirebaseError(err));
+        delBtn.disabled = false;
       }
       return;
     }

@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.0.19 — Firebase Auth & Admin Approval User Registry
+// KAMA Mobile APP v1.0.20 — Firebase Auth & Main Admin Role Management
 // ============================================================================
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {
@@ -17,16 +17,13 @@ import {
   getDoc,
   setDoc,
   updateDoc,
+  deleteDoc,
   collection,
   getDocs
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 export const ALLOWED_DOMAIN = 'kamamanufacturing.com';
-export const ADMIN_EMAILS = new Set([
-  'anasser@kamamanufacturing.com',
-  'anaser@kamamanufacturing.com',
-  'ahmed9696nasser@gmail.com'
-]);
+export const MAIN_ADMIN_EMAIL = 'ahmed9696nasser@gmail.com';
 
 const firebaseConfig = {
   apiKey: 'AIzaSyBf2L-8OcuLB7vGeakNPTuZ7wCycxcDdVk',
@@ -45,13 +42,13 @@ export function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
 }
 
-export function isAdminEmail(email) {
-  return ADMIN_EMAILS.has(normalizeEmail(email));
+export function isMainAdminEmail(email) {
+  return normalizeEmail(email) === MAIN_ADMIN_EMAIL;
 }
 
 export function isCompanyEmail(email) {
   const e = normalizeEmail(email);
-  if (isAdminEmail(e)) return true;
+  if (isMainAdminEmail(e)) return true;
   return e.endsWith('@' + ALLOWED_DOMAIN) && e.indexOf('@') > 0;
 }
 
@@ -80,50 +77,58 @@ export function formatFirebaseError(err) {
 
 async function evaluateCurrentUser(user) {
   if (!user) {
-    return { status: 'signed_out', user: null, isAdmin: false, blocked: false };
+    return { status: 'signed_out', user: null, isAdmin: false, isMainAdmin: false, blocked: false };
   }
   const email = normalizeEmail(user.email);
   if (!isCompanyEmail(email)) {
     try { await signOut(auth); } catch {}
-    return { status: 'signed_out', user: null, isAdmin: false, blocked: false, error: `Only @${ALLOWED_DOMAIN} emails are allowed.` };
+    return { status: 'signed_out', user: null, isAdmin: false, isMainAdmin: false, blocked: false, error: `Only @${ALLOWED_DOMAIN} emails are allowed.` };
   }
 
-  const adminFlag = isAdminEmail(email);
-  let approved = adminFlag;
+  const mainAdminFlag = isMainAdminEmail(email);
+  let approved = mainAdminFlag;
   let blocked = false;
+  let isAdminFlag = mainAdminFlag;
 
   try {
     const profile = await syncUserProfileToFirestore(user);
-    approved = adminFlag ? true : Boolean(profile && profile.approved);
-    blocked = adminFlag ? false : Boolean(profile && profile.blocked);
+    approved = mainAdminFlag ? true : Boolean(profile && profile.approved);
+    blocked = mainAdminFlag ? false : Boolean(profile && profile.blocked);
+    isAdminFlag = mainAdminFlag ? true : (String(profile && profile.role || '').toUpperCase() === 'ADMIN');
   } catch (err) {
-    // If offline on a previously approved device, allow admin or cached session
-    if (adminFlag) {
+    if (mainAdminFlag) {
       approved = true;
       blocked = false;
+      isAdminFlag = true;
     } else {
       const cachedOk = localStorage.getItem('kama_approved_uid') === user.uid;
       if (cachedOk) {
         approved = true;
+        isAdminFlag = localStorage.getItem('kama_admin_uid') === user.uid;
       } else {
-        return { status: 'pending', user, isAdmin: false, blocked: false, error: formatFirebaseError(err) };
+        return { status: 'pending', user, isAdmin: false, isMainAdmin: false, blocked: false, error: formatFirebaseError(err) };
       }
     }
   }
 
-  if (blocked && !adminFlag) {
+  if (blocked && !mainAdminFlag) {
     localStorage.removeItem('kama_approved_uid');
+    localStorage.removeItem('kama_admin_uid');
     try { await signOut(auth); } catch {}
-    return { status: 'signed_out', user: null, isAdmin: false, blocked: true, error: 'Your account has been suspended by the administrator.' };
+    return { status: 'signed_out', user: null, isAdmin: false, isMainAdmin: false, blocked: true, error: 'Your account has been suspended by the administrator.' };
   }
 
-  if (!approved && !adminFlag) {
+  if (!approved && !mainAdminFlag) {
     localStorage.removeItem('kama_approved_uid');
-    return { status: 'pending', user, isAdmin: false, blocked: false };
+    localStorage.removeItem('kama_admin_uid');
+    return { status: 'pending', user, isAdmin: false, isMainAdmin: false, blocked: false };
   }
 
   localStorage.setItem('kama_approved_uid', user.uid);
-  return { status: 'authenticated', user, isAdmin: adminFlag, blocked: false };
+  if (isAdminFlag) localStorage.setItem('kama_admin_uid', user.uid);
+  else localStorage.removeItem('kama_admin_uid');
+
+  return { status: 'authenticated', user, isAdmin: isAdminFlag, isMainAdmin: mainAdminFlag, blocked: false };
 }
 
 export function initFirebaseAuth(callback) {
@@ -138,10 +143,10 @@ export async function recheckApprovalStatus() {
 }
 
 export async function syncUserProfileToFirestore(user) {
-  if (!user || !user.uid) return { approved: false, blocked: false };
+  if (!user || !user.uid) return { approved: false, blocked: false, role: 'USER' };
   const email = normalizeEmail(user.email);
-  const adminFlag = isAdminEmail(email);
-  const role = adminFlag ? 'ADMIN' : 'USER';
+  const mainAdminFlag = isMainAdminEmail(email);
+  const defaultRole = mainAdminFlag ? 'ADMIN' : 'USER';
   const ref = doc(db, 'users', user.uid);
   const nowIso = new Date().toISOString();
   const snap = await getDoc(ref);
@@ -154,22 +159,21 @@ export async function syncUserProfileToFirestore(user) {
     };
     await updateDoc(ref, updatePayload);
     return {
-      approved: adminFlag ? true : Boolean(data.approved),
-      blocked: adminFlag ? false : Boolean(data.blocked),
-      role: data.role || role
+      approved: mainAdminFlag ? true : Boolean(data.approved),
+      blocked: mainAdminFlag ? false : Boolean(data.blocked),
+      role: mainAdminFlag ? 'ADMIN' : (String(data.role || 'USER').toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER')
     };
   } else {
-    const initialApproved = adminFlag;
     await setDoc(ref, {
       email,
       name: user.displayName || email.split('@')[0],
-      role,
-      approved: initialApproved,
+      role: defaultRole,
+      approved: mainAdminFlag,
       blocked: false,
       createdAt: nowIso,
       lastLoginAt: nowIso
     });
-    return { approved: initialApproved, blocked: false, role };
+    return { approved: mainAdminFlag, blocked: false, role: defaultRole };
   }
 }
 
@@ -208,6 +212,7 @@ export async function sendCompanyPasswordReset(email) {
 
 export async function signOutCompanyUser() {
   localStorage.removeItem('kama_approved_uid');
+  localStorage.removeItem('kama_admin_uid');
   await signOut(auth);
 }
 
@@ -217,11 +222,14 @@ export async function fetchAllRegisteredUsers() {
   snap.forEach(d => {
     list.push({ uid: d.id, ...(d.data() || {}) });
   });
-  // Sort: Pending first, then Admin, then most recent login
+  // Sort: Pending first, then Main Admin, then Admins, then most recent login
   list.sort((a, b) => {
-    const aPend = !a.approved && !isAdminEmail(a.email) ? 0 : 1;
-    const bPend = !b.approved && !isAdminEmail(b.email) ? 0 : 1;
+    const aMain = isMainAdminEmail(a.email) ? 1 : 0;
+    const bMain = isMainAdminEmail(b.email) ? 1 : 0;
+    const aPend = (!a.approved && !aMain) ? 0 : 1;
+    const bPend = (!b.approved && !bMain) ? 0 : 1;
     if (aPend !== bPend) return aPend - bPend;
+    if (aMain !== bMain) return bMain - aMain;
     return String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || ''));
   });
   return list;
@@ -235,4 +243,15 @@ export async function setUserApprovedStatus(uid, approved) {
 export async function setUserBlockedStatus(uid, blocked) {
   const ref = doc(db, 'users', uid);
   await updateDoc(ref, { blocked: Boolean(blocked) });
+}
+
+export async function setUserRoleStatus(uid, role) {
+  const cleanRole = String(role || 'USER').toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER';
+  const ref = doc(db, 'users', uid);
+  await updateDoc(ref, { role: cleanRole, approved: true, blocked: false });
+}
+
+export async function deleteUserRecord(uid) {
+  const ref = doc(db, 'users', uid);
+  await deleteDoc(ref);
 }
