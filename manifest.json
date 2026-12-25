@@ -2,7 +2,7 @@
   "id": "./",
   "name": "kama Mobile APP",
   "short_name": "kama Mobile APP",
-  "description": "kama Mobile APP, Construction Sector: PO parser and SAP matcher, offline database search, flat pattern & weight calculator, and 40-char SAP naming.",
+  "description": "kama Mobile APP, Construction Sector: PO parser and SAP matcher, offline database search, flat pattern & weight calculator, BOM estimator, and 40-char SAP naming.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "./index.html",
@@ -79,5 +79,28 @@
         }
       ]
     }
-  ]
+  ],
+  "share_target": {
+    "action": "./index.html?shared=1",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "file",
+          "accept": [
+            ".xlsx",
+            ".xls",
+            ".csv",
+            ".pdf",
+            "application/pdf",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.ms-excel",
+            "text/csv",
+            "image/*"
+          ]
+        }
+      ]
+    }
+  }
 }

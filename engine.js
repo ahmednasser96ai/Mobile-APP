@@ -2100,29 +2100,6 @@ export function parseQtyPieces(qtyText, cadType, lengthMm = 3000) {
   return val;
 }
 
-export function computeRowPricing(row) {
-  const unitPrice = Math.max(0, parseNum(row && row.UnitPrice));
-  const qty = parseQtyNumber(row && row.QtyText);
-  const hasPrice = unitPrice > 0;
-  const lineTotal = hasPrice ? unitPrice * (qty > 0 ? qty : 1) : 0;
-  return { unitPrice, qty, hasPrice, lineTotal };
-}
-
-export function computeOrderPricingTotals(rows, vatRate = 0.14) {
-  let totalEgp = 0;
-  let pricedCount = 0;
-  for (const r of rows || []) {
-    const p = computeRowPricing(r);
-    if (p.hasPrice) {
-      totalEgp += p.lineTotal;
-      pricedCount++;
-    }
-  }
-  const safeRate = Number.isFinite(Number(vatRate)) && Number(vatRate) >= 0 ? Number(vatRate) : 0.14;
-  const vatEgp = totalEgp * safeRate;
-  return { totalEgp, vatEgp, grandTotalEgp: totalEgp + vatEgp, pricedCount, vatRate: safeRate };
-}
-
 export function estimateRowMetrics(row) {
   if (!row) return null;
   const typ = String(row.CadType || '').toUpperCase();
@@ -2182,7 +2159,78 @@ export function estimateOrderTotals(rows) {
   return { totalWtKg, totalAreaM2, calcCount, skippedCount };
 }
 
-// ---------------- WhatsApp Summary (FIXED Counts & Truncation Note) ----------------
+// ---------------- Automatic Accessories / BOM Estimator (No Pricing) ----------------
+export function estimateOrderAccessories(rows) {
+  let straightPcs = 0;
+  let straightMeters = 0;
+  let fittingPcs = 0;
+  let coverPcs = 0;
+  let joints = 0;
+  let coverClamps = 0;
+
+  for (const r of rows || []) {
+    if (!r) continue;
+    const typ = String(r.CadType || '').toUpperCase();
+    if (typ === 'HARDWARE' || typ === 'OTHER') continue;
+    const lenMm = Number(r.L) > 0 ? Number(r.L) : 3000;
+    const pcsRaw = parseQtyPieces(r.QtyText, typ, lenMm);
+    const pcs = Math.max(1, Math.ceil(pcsRaw || 1));
+
+    if (typ === 'SC_COV') {
+      coverPcs += pcs;
+      coverClamps += pcs * 4;
+      continue;
+    }
+    if (typ.endsWith('_COV')) {
+      coverPcs += pcs;
+      coverClamps += pcs * 2;
+      continue;
+    }
+    if (typ === 'ST' || typ === 'SD' || typ === 'LADDER') {
+      straightPcs += pcs;
+      straightMeters += pcs * (lenMm / 1000);
+      joints += Math.max(0, pcs - 1);
+      if (r.WithCover) {
+        coverPcs += pcs;
+        coverClamps += pcs * 4;
+      }
+      continue;
+    }
+    if (typ === 'CCHAN') {
+      straightPcs += pcs;
+      straightMeters += pcs * (lenMm / 1000);
+      continue;
+    }
+    // Fittings
+    fittingPcs += pcs;
+    if (typ === 'HC') joints += pcs * 4;
+    else if (typ === 'HT' || typ === 'VT') joints += pcs * 3;
+    else joints += pcs * 2;
+
+    if (r.WithCover) {
+      coverPcs += pcs;
+      coverClamps += pcs * 2;
+    }
+  }
+
+  const splicePlates = joints * 2; // left + right side per joint
+  const boltsSets = splicePlates * 4; // approx. 4 M8/M10 carriage bolt/nut/washer sets per plate
+  const supportBrackets = straightMeters > 0 ? Math.ceil(straightMeters / 1.5) : 0; // approx. every 1.5m
+  const hasItems = straightPcs > 0 || fittingPcs > 0 || coverPcs > 0;
+  return {
+    hasItems,
+    straightPcs,
+    straightMeters: Number(straightMeters.toFixed(1)),
+    fittingPcs,
+    coverPcs,
+    splicePlates,
+    boltsSets,
+    supportBrackets,
+    coverClamps
+  };
+}
+
+// ---------------- WhatsApp Summary & Missing SAP Request (No Pricing) ----------------
 export function buildWhatsAppSummary(rows, sourceName) {
   const safeRows = rows || [];
   const matched = safeRows.filter(r => r.Status === 'EXACT MATCH' || r.Status === 'BODY+COV MATCH');
@@ -2197,9 +2245,7 @@ export function buildWhatsAppSummary(rows, sourceName) {
     txt += `*✅ SAP Codes Ready:*\n`;
     matched.slice(0, 35).forEach(r => {
       const covTxt = r.SapCover ? ` + Cov:${r.SapCover}` : '';
-      const pr = computeRowPricing(r);
-      const prTxt = pr.hasPrice ? ` | ${pr.unitPrice.toFixed(2)} x ${pr.qty || 1} = *${pr.lineTotal.toFixed(2)} EGP*` : '';
-      txt += `- #${r.PoSn || r.LineNo}: ${r.CadType} W${fmtNum(r.W1)}${r.W2 > 0 ? '-' + fmtNum(r.W2) : ''} TH${fmtNum(r.TH)} (${r.Finish}) => *${r.SapMain}*${covTxt}${r.QtyText ? ' [' + r.QtyText + ']' : ''}${prTxt}\n`;
+      txt += `- #${r.PoSn || r.LineNo}: ${r.CadType} W${fmtNum(r.W1)}${r.W2 > 0 ? '-' + fmtNum(r.W2) : ''} TH${fmtNum(r.TH)} (${r.Finish}) => *${r.SapMain}*${covTxt}${r.QtyText ? ' [' + r.QtyText + ']' : ''}\n`;
     });
     if (matched.length > 35) txt += `... and ${matched.length - 35} more matched item(s) (see Excel report).\n`;
   }
@@ -2218,14 +2264,25 @@ export function buildWhatsAppSummary(rows, sourceName) {
     });
     if (review.length > 30) txt += `... and ${review.length - 30} more item(s) requiring review.\n`;
   }
-  const prTot = computeOrderPricingTotals(safeRows);
-  if (prTot.pricedCount > 0) {
-    txt += `
-*💰 Pricing (${prTot.pricedCount} priced item(s)):*
-`;
-    txt += `Subtotal: *${prTot.totalEgp.toFixed(2)} EGP* | VAT 14%: ${prTot.vatEgp.toFixed(2)} EGP | Total: *${prTot.grandTotalEgp.toFixed(2)} EGP*
-`;
-  }
+  return txt;
+}
+
+export function buildMissingSapSummary(rows, sourceName) {
+  const missing = (rows || []).filter(r => String(r.Status || '').startsWith('GEN'));
+  if (missing.length === 0) return '';
+  let txt = `*SAP Master Data Request — ${sourceName || 'Order'}*\n`;
+  txt += `Items needing new SAP code: *${missing.length}*\n\n`;
+  missing.slice(0, 45).forEach(r => {
+    const est = estimateRowMetrics(r);
+    const sug = est ? `\n  Suggested (${est.sapLen}/40): \`${est.sapName}\`${est.isOver40 ? ' ⚠️>40' : ''}` : '';
+    const w2Part = r.W2 > 0 ? `-${fmtNum(r.W2)}` : '';
+    const hPart = r.H > 0 ? ` H${fmtNum(r.H)}` : '';
+    const rPart = r.R > 0 ? ` R${fmtNum(r.R)}` : '';
+    const lPart = r.L > 0 ? ` L${fmtNum(r.L)}` : '';
+    const covPart = r.WithCover ? ` +Cov${r.CoverTH > 0 ? '(' + fmtNum(r.CoverTH) + ')' : ''}` : '';
+    txt += `- #${r.PoSn || r.LineNo}: ${r.CadType} (${r.LineType}) W${fmtNum(r.W1)}${w2Part}${hPart} TH${fmtNum(r.TH)}${rPart}${lPart}${covPart} [${r.Finish}]${r.QtyText ? ' — ' + r.QtyText : ''}${sug}\n`;
+  });
+  if (missing.length > 45) txt += `\n... and ${missing.length - 45} more item(s) (see Excel sheet).`;
   return txt;
 }
 
@@ -2295,7 +2352,6 @@ export function validateAndNormalizePoJson(arr) {
       AuditFlags: String(raw.AuditFlags || '').slice(0, 320),
       HasHardBlock: Boolean(raw.HasHardBlock),
       _hasExpFin: true,
-      UnitPrice: Math.max(0, parseNum(raw.UnitPrice)),
       _hasExpR: parseNum(raw.R) > 0,
       _hasExpL: parseNum(raw.L) > 0
     };
