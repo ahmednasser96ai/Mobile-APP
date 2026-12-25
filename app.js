@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v3.2.1 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v3.3.0 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -18,6 +18,7 @@ import {
   signUpCompanyUser,
   signInWithGoogleAdmin,
   updateMyRecoveryEmail,
+  updateUserRecoveryEmail,
   changeMyPassword,
   sendCompanyPasswordReset,
   submitPasswordResetRequest,
@@ -111,6 +112,7 @@ const STATE = {
   userIsAdmin: false,
   isMainAdmin: false,
   userHasPasswordProvider: false,
+  editingRecoveryUser: null,
   prefs: loadPrefs()
 };
 
@@ -2561,6 +2563,20 @@ function maskEmailForAdmin(email) {
   return `${local[0]}***@${domain}`;
 }
 
+function openSetRecoveryModal(userObj) {
+  if (!userObj || !userObj.uid) return;
+  STATE.editingRecoveryUser = {
+    uid: userObj.uid,
+    email: userObj.email || '',
+    name: userObj.name || ''
+  };
+  if ($('recTargetEmail')) $('recTargetEmail').textContent = userObj.email || '—';
+  if ($('recTargetName')) $('recTargetName').textContent = userObj.name || '';
+  if ($('recTargetInput')) $('recTargetInput').value = userObj.recoveryEmail || '';
+  setAuthMsg('', false, 'recMsg');
+  openModal('mdlSetRecovery');
+}
+
 function renderRegisteredUsers() {
   const listEl = $('usersList');
   const cntEl = $('lblUsersCnt');
@@ -2597,6 +2613,7 @@ function renderRegisteredUsers() {
     if (!isMain) {
       if (viewerIsMain || !isAdm) {
         btns.push(`<button type="button" class="btn btn-sm ${isBlk ? 'btn-green' : 'btn-red'}" data-user-toggle="${escHtml(u.uid)}" data-user-email="${escHtml(u.email || '')}" data-blocked="${isBlk ? '1' : '0'}">${isBlk ? 'Unblock' : 'Block'}</button>`);
+        btns.push(`<button type="button" class="btn btn-sm btn-amber" data-user-recovery="${escHtml(u.uid)}" title="Add or edit personal recovery email">📧 Recovery</button>`);
       }
       if (viewerIsMain) {
         const nextRole = isAdm ? 'USER' : 'ADMIN';
@@ -2606,14 +2623,16 @@ function renderRegisteredUsers() {
     }
 
     const recMask = maskEmailForAdmin(u.recoveryEmail);
-    const recTag = recMask ? ` • Recovery: ${recMask}` : '';
+    const recHtml = recMask
+      ? ` • Recovery: ${escHtml(recMask)}`
+      : (!isMain ? ' • <span class="rec-missing">⚠️ No recovery email</span>' : '');
     return `<div class="user-row ${isBlk ? 'blocked' : ''}">
       <div class="user-meta">
         <div class="user-head">
           <span class="user-email">${escHtml(u.email || '')}</span>
           ${badge}
         </div>
-        <div class="user-sub">${escHtml(u.name || '')}${escHtml(recTag)} • Last login: ${escHtml(lastDt)}</div>
+        <div class="user-sub">${escHtml(u.name || '')}${recHtml} • Last login: ${escHtml(lastDt)}</div>
       </div>
       ${btns.length ? `<div class="user-actions">${btns.join('')}</div>` : ''}
     </div>`;
@@ -2649,7 +2668,8 @@ function renderResetRequests() {
       </div>
       <div class="user-actions">
         <button type="button" class="btn btn-sm btn-sky" data-reset-resend="${escHtml(r.email || '')}">🔄 Resend</button>
-        <button type="button" class="btn btn-sm btn-amber" data-reset-mail="${escHtml(r.email || '')}">✉️ Email</button>
+        <button type="button" class="btn btn-sm btn-amber" data-reset-recovery="${escHtml(r.email || '')}">📧 Set Recovery</button>
+        <button type="button" class="btn btn-sm" data-reset-mail="${escHtml(r.email || '')}">✉️ Email</button>
         ${isPend ? `<button type="button" class="btn btn-sm btn-green" data-reset-done="${escHtml(r.id)}">✓ Done</button>` : ''}
         <button type="button" class="btn btn-sm btn-red" data-reset-del="${escHtml(r.id)}" title="Delete request">🗑️</button>
       </div>
@@ -2738,7 +2758,9 @@ function applyAuthStateUi(state) {
   STATE.userEmail = '';
   STATE.recoveryEmail = '';
   STATE.userHasPasswordProvider = false;
+  STATE.editingRecoveryUser = null;
   closeModal('mdlAccount');
+  closeModal('mdlSetRecovery');
   applyAdminVisibility(false);
   signOutBtn.hidden = true;
   if (accountBtn) accountBtn.hidden = true;
@@ -2945,7 +2967,63 @@ function setupAuthGate() {
   $('btnRefreshUsers').addEventListener('click', () => loadRegisteredUsers());
   $('btnRefreshResets').addEventListener('click', () => loadResetRequests());
 
+  const saveUserRecovery = async (sendNow = false) => {
+    const target = STATE.editingRecoveryUser;
+    if (!target || !target.uid) return;
+    const val = $('recTargetInput').value.trim();
+    if (sendNow && !val) {
+      setAuthMsg('Enter a personal recovery email first before sending.', false, 'recMsg');
+      return;
+    }
+    const saveBtn = $('btnSaveUserRecovery');
+    const sendBtn = $('btnSaveAndSendUserRecovery');
+    setAuthMsg('', false, 'recMsg');
+    saveBtn.disabled = true;
+    sendBtn.disabled = true;
+    try {
+      const saved = await updateUserRecoveryEmail(target.uid, val);
+      await loadRegisteredUsers();
+      if (sendNow) {
+        const res = await sendCompanyPasswordReset(target.email);
+        if (res && res.via === 'gmail_backend' && res.sentToRecovery) {
+          setAuthMsg(`Saved (${saved}) and sent reset link to ${saved} ✓`, true, 'recMsg');
+        } else {
+          setAuthMsg(`Saved (${saved}) and triggered reset email for ${target.email} ✓`, true, 'recMsg');
+        }
+        showToast(`Recovery email saved & reset sent ✓`);
+      } else {
+        setAuthMsg(saved ? `Recovery email saved (${saved}) ✓` : 'Recovery email cleared.', true, 'recMsg');
+        showToast(saved ? 'Recovery email saved ✓' : 'Recovery email cleared');
+      }
+    } catch (err) {
+      setAuthMsg(formatFirebaseError(err), false, 'recMsg');
+    } finally {
+      saveBtn.disabled = false;
+      sendBtn.disabled = false;
+    }
+  };
+  $('btnSaveUserRecovery').addEventListener('click', () => saveUserRecovery(false));
+  $('btnSaveAndSendUserRecovery').addEventListener('click', () => saveUserRecovery(true));
+  $('recTargetInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveUserRecovery(false);
+    }
+  });
+
   $('resetReqsList').addEventListener('click', async e => {
+    const recBtn = e.target.closest('[data-reset-recovery]');
+    if (recBtn) {
+      const targetEmail = String(recBtn.dataset.resetRecovery || '').trim().toLowerCase();
+      const users = Array.isArray(STATE.registeredUsers) ? STATE.registeredUsers : [];
+      const found = users.find(u => String(u.email || '').trim().toLowerCase() === targetEmail);
+      if (found) {
+        openSetRecoveryModal(found);
+      } else {
+        showToast('User profile not found yet in Registered Users — tap Refresh.');
+      }
+      return;
+    }
     const resendBtn = e.target.closest('[data-reset-resend]');
     if (resendBtn) {
       const targetEmail = resendBtn.dataset.resetResend;
@@ -3000,6 +3078,14 @@ function setupAuthGate() {
   });
 
   $('usersList').addEventListener('click', async e => {
+    const recBtn = e.target.closest('[data-user-recovery]');
+    if (recBtn) {
+      const uid = recBtn.dataset.userRecovery;
+      const users = Array.isArray(STATE.registeredUsers) ? STATE.registeredUsers : [];
+      const found = users.find(u => u.uid === uid);
+      if (found) openSetRecoveryModal(found);
+      return;
+    }
     const roleBtn = e.target.closest('[data-user-role]');
     if (roleBtn) {
       const uid = roleBtn.dataset.userRole;
