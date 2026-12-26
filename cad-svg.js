@@ -195,7 +195,7 @@ export function buildCadSvg(spec = {}, opts = {}) {
   }
 
   const patId = `kgrid_${esc(typ)}_${printMode ? 'p' : 'u'}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 184" width="${width}" height="${height}" role="img" aria-label="${esc(titleTag)}" style="display:block;width:100%;max-width:${width}px;height:auto;border-radius:9px;background:${bg};border:1px solid ${printMode ? '#CBD5E1' : 'rgba(148,163,184,0.22)'};">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 184" width="${width}" height="${height}" role="img" aria-label="${esc(titleTag)}" style="display:block;width:100%;max-width:${width}px;height:auto;border-radius:9px;direction:ltr;unicode-bidi:isolate;background:${bg};border:1px solid ${printMode ? '#CBD5E1' : 'rgba(148,163,184,0.22)'};">
   <defs>
     <pattern id="${patId}" width="18" height="18" patternUnits="userSpaceOnUse">
       <path d="M 18 0 L 0 0 0 18" fill="none" stroke="${grid}" stroke-width="0.7"/>
