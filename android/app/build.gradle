@@ -17,29 +17,17 @@ android {
         applicationId "com.kamamanufacturing.mobileapp"
         minSdk 23
         targetSdk 35
-        versionCode 603
+        versionCode 604
         versionName "Demo"
 
         resValue "string", "appName", "kama Mobile APP"
         resValue "string", "launcherName", "kama Mobile APP"
-        resValue "string", "hostName", "ahmednasser96ai.github.io"
-        resValue "string", "defaultUrl", "https://ahmednasser96ai.github.io/Mobile-APP/"
-        resValue "string", "launchUrl", "https://ahmednasser96ai.github.io/Mobile-APP/"
         resValue "string", "providerAuthority", "com.kamamanufacturing.mobileapp.fileprovider"
-        resValue "string", "webManifestUrl", "https://ahmednasser96ai.github.io/Mobile-APP/manifest.json"
-        resValue "string", "fullScopeUrl", "https://ahmednasser96ai.github.io/Mobile-APP/"
-        resValue "string", "assetStatements", '[{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "web", "site": "https://ahmednasser96ai.github.io" } }]'
         resValue "color", "colorPrimary", "#0F172A"
         resValue "color", "colorPrimaryDark", "#0F172A"
         resValue "color", "navigationColor", "#0F172A"
         resValue "color", "navigationColorDark", "#0F172A"
-        resValue "color", "navigationDividerColor", "#0F172A"
-        resValue "color", "navigationDividerColorDark", "#0F172A"
         resValue "color", "backgroundColor", "#0F172A"
-        resValue "string", "fallbackType", "webview"
-        resValue "bool", "enableNotification", "false"
-        resValue "bool", "enableSiteSettingsShortcut", "false"
-        resValue "string", "orientation", "default"
     }
 
     signingConfigs {
@@ -74,6 +62,5 @@ android {
 }
 
 dependencies {
-    implementation 'androidx.browser:browser:1.8.0'
-    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+    implementation 'androidx.core:core:1.13.1'
 }

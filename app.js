@@ -1016,8 +1016,38 @@ function buildExportRowsAoa() {
   return aoa;
 }
 
+function getNativeBridge() {
+  return (typeof window !== 'undefined' && window.KamaNative && typeof window.KamaNative.isNativeApp === 'function' && window.KamaNative.isNativeApp())
+    ? window.KamaNative
+    : null;
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      const idx = res.indexOf(',');
+      resolve(idx >= 0 ? res.slice(idx + 1) : res);
+    };
+    reader.onerror = () => reject(reader.error || new Error('Failed to encode file.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 async function shareBlobOrDownload(blob, fname, title) {
   haptic(12);
+  const native = getNativeBridge();
+  if (native && typeof native.shareBase64File === 'function') {
+    try {
+      const b64 = await blobToBase64(blob);
+      native.shareBase64File(b64, fname, blob.type || 'application/octet-stream', title || fname);
+      showToast(`Exported ${fname} ✓`);
+      return;
+    } catch (err) {
+      showToast('Export failed: ' + (err?.message || err));
+    }
+  }
   try {
     const file = new File([blob], fname, { type: blob.type });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -1075,6 +1105,11 @@ async function exportMissingSapRequest() {
   );
   if (!wantExcel) {
     const txt = buildMissingSapSummary(STATE.poRows, STATE.poSourceName);
+    const native = getNativeBridge();
+    if (native && typeof native.shareText === 'function') {
+      native.shareText(txt, 'SAP Master Data Request');
+      return;
+    }
     if (navigator.share) {
       try {
         await navigator.share({ title: 'SAP Master Data Request', text: txt });
@@ -1146,6 +1181,11 @@ async function copyAllMatchedSapCodes() {
 async function shareWhatsAppSummary() {
   if (STATE.poRows.length === 0) return;
   const txt = buildWhatsAppSummary(STATE.poRows, STATE.poSourceName);
+  const native = getNativeBridge();
+  if (native && typeof native.shareText === 'function') {
+    native.shareText(txt, 'kama Mobile APP - SAP Summary');
+    return;
+  }
   if (navigator.share) {
     try {
       await navigator.share({ title: 'kama Mobile APP - SAP Summary', text: txt });
@@ -1363,8 +1403,14 @@ function printTechnicalSubmittal() {
   };
   window.addEventListener('afterprint', cleanup);
   setTimeout(() => {
-    window.print();
-    setTimeout(cleanup, 1200);
+    const native = getNativeBridge();
+    if (native && typeof native.printPage === 'function') {
+      native.printPage();
+      setTimeout(cleanup, 4000);
+    } else {
+      window.print();
+      setTimeout(cleanup, 1200);
+    }
   }, 100);
 }
 
@@ -1746,6 +1792,25 @@ async function checkSharedInboxFile() {
     }
   } catch {}
 }
+
+window.__kamaReceiveSharedFile = async (rawName, mime, b64) => {
+  try {
+    const cleanName = String(rawName || 'shared_file');
+    const cleanMime = String(mime || 'application/octet-stream');
+    const bin = atob(String(b64 || ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const file = new File([bytes], cleanName, { type: cleanMime });
+    switchTab('po');
+    if (/\.(xlsx|xls|csv)$/i.test(cleanName) || /excel|spreadsheet|csv/i.test(cleanMime)) {
+      await handlePoExcelUpload({ target: { files: [file], value: '' } });
+    } else {
+      await handlePoPdfUpload({ target: { files: [file], value: '' } });
+    }
+  } catch (err) {
+    showToast('Shared file error: ' + (err?.message || err));
+  }
+};
 
 // ---------------- File Upload Handlers ----------------
 async function handleDbUpload(e) {
@@ -3025,7 +3090,14 @@ function bindEvents() {
   $('btnExpCsv').addEventListener('click', () => { closeModal('mdlExport'); exportPoCsv(); });
   $('btnShareWa').addEventListener('click', () => { closeModal('mdlExport'); shareWhatsAppSummary(); });
   $('btnExpSubmittal')?.addEventListener('click', () => { closeModal('mdlExport'); setTimeout(printTechnicalSubmittal, 100); });
-  $('btnPrintPo').addEventListener('click', () => { closeModal('mdlExport'); setTimeout(() => window.print(), 120); });
+  $('btnPrintPo').addEventListener('click', () => {
+    closeModal('mdlExport');
+    setTimeout(() => {
+      const native = getNativeBridge();
+      if (native && typeof native.printPage === 'function') native.printPage();
+      else window.print();
+    }, 120);
+  });
   $('btnCopyAllSap').addEventListener('click', copyAllMatchedSapCodes);
   $('btnCopyBom')?.addEventListener('click', () => {
     const bom = estimateOrderAccessories(STATE.poRows);
@@ -3903,6 +3975,12 @@ function applyAuthStateUi(state) {
 }
 
 function setupAuthGate() {
+  if (getNativeBridge()) {
+    if ($('authAdminDivider')) $('authAdminDivider').hidden = true;
+    if ($('btnAdminGoogle')) $('btnAdminGoogle').hidden = true;
+    if ($('installBanner')) $('installBanner').hidden = true;
+    if ($('iosBanner')) $('iosBanner').hidden = true;
+  }
   const showOtpPanel = on => {
     $('authMainFields').hidden = Boolean(on);
     $('authOtpPanel').hidden = !on;
@@ -4395,7 +4473,10 @@ async function init() {
   renderGistDevices();
 
   const updNet = () => {
-    $('lblNetMode').textContent = navigator.onLine ? t('netOnline', 'Online • PWA') : t('netOffline', 'Offline Mode');
+    const onlineText = getNativeBridge()
+      ? (getLang() === 'ar' ? 'متصل • تطبيق' : 'Online • App')
+      : t('netOnline', 'Online • PWA');
+    $('lblNetMode').textContent = navigator.onLine ? onlineText : t('netOffline', 'Offline Mode');
   };
   window.addEventListener('online', updNet);
   window.addEventListener('offline', updNet);

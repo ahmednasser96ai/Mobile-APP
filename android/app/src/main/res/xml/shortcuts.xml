@@ -8,7 +8,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.kamamanufacturing.mobileapp"
-            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:targetClass="com.kamamanufacturing.mobileapp.MainActivity"
             android:data="https://ahmednasser96ai.github.io/Mobile-APP/index.html#po" />
     </shortcut>
     <shortcut
@@ -20,7 +20,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.kamamanufacturing.mobileapp"
-            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:targetClass="com.kamamanufacturing.mobileapp.MainActivity"
             android:data="https://ahmednasser96ai.github.io/Mobile-APP/index.html#db" />
     </shortcut>
     <shortcut
@@ -32,7 +32,7 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetPackage="com.kamamanufacturing.mobileapp"
-            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:targetClass="com.kamamanufacturing.mobileapp.MainActivity"
             android:data="https://ahmednasser96ai.github.io/Mobile-APP/index.html#calc" />
     </shortcut>
 </shortcuts>
