@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.2.1 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO (Demo) — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -1313,7 +1313,7 @@ function printTechnicalSubmittal() {
       </div>
       <div style="text-align:right; font-size:11px; color:#334155;">
         <div><b>Date:</b> ${escHtml(dt)}</div>
-        <div><b>App:</b> v${escHtml(APP_VERSION)}</div>
+        <div><b>App:</b> ${escHtml(APP_VERSION)}</div>
       </div>
     </div>
     <div class="submittal-meta">
@@ -1685,8 +1685,8 @@ async function loadOneDriveAdminStatus() {
   } catch {
     setBadge('warn', '⚠️ v1.1+');
     lbl.textContent = getLang() === 'ar'
-      ? 'حدّث كود Google Apps Script إلى v1.1.0+ لتفعيل المزامنة التلقائية من OneDrive.'
-      : 'Update Google Apps Script to v1.1.0+ to enable OneDrive auto-sync.';
+      ? 'حدّث كود Google Apps Script إلى أحدث نسخة لتفعيل المزامنة التلقائية من OneDrive.'
+      : 'Update Google Apps Script to the latest version to enable OneDrive auto-sync.';
   }
 }
 

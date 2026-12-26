@@ -1,9 +1,9 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.2.1 — Single Source of Truth Catalog
+// KAMA CAD & ERP MOBILE PRO (Demo) — Single Source of Truth Catalog
 // ============================================================================
 
-export const APP_VERSION = '1.2.1';
-export const CACHE_VERSION = 'kama-cad-mobile-v1-2-1';
+export const APP_VERSION = 'Demo';
+export const CACHE_VERSION = 'kama-cad-mobile-demo';
 
 // Intentionally left blank for public-repo security; configure once from the hidden Admin tab
 export const DEFAULT_GIST_CONFIG = Object.freeze({

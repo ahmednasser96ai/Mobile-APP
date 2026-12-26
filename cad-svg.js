@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.2.0 — Engineering SVG Blueprint Preview (Zero Pricing)
+// KAMA Mobile APP (Demo) — Engineering SVG Blueprint Preview (Zero Pricing)
 // ============================================================================
 // Generates crisp, offline-ready, theme-aware vector schematics for every
 // cable tray, trunk, ladder, cover, C-channel, and fitting type.

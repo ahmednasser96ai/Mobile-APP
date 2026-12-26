@@ -6,11 +6,10 @@
         android:shortcutShortLabel="@string/shortcut_orders"
         android:shortcutLongLabel="@string/shortcut_orders">
         <intent
-            android:action="android.intent.action.MAIN"
+            android:action="android.intent.action.VIEW"
             android:targetPackage="com.kamamanufacturing.mobileapp"
             android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
             android:data="https://ahmednasser96ai.github.io/Mobile-APP/index.html#po" />
-        <categories android:name="android.intent.category.LAUNCHER" />
     </shortcut>
     <shortcut
         android:shortcutId="database"
@@ -19,11 +18,10 @@
         android:shortcutShortLabel="@string/shortcut_db"
         android:shortcutLongLabel="@string/shortcut_db">
         <intent
-            android:action="android.intent.action.MAIN"
+            android:action="android.intent.action.VIEW"
             android:targetPackage="com.kamamanufacturing.mobileapp"
             android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
             android:data="https://ahmednasser96ai.github.io/Mobile-APP/index.html#db" />
-        <categories android:name="android.intent.category.LAUNCHER" />
     </shortcut>
     <shortcut
         android:shortcutId="calculator"
@@ -32,10 +30,9 @@
         android:shortcutShortLabel="@string/shortcut_calc"
         android:shortcutLongLabel="@string/shortcut_calc">
         <intent
-            android:action="android.intent.action.MAIN"
+            android:action="android.intent.action.VIEW"
             android:targetPackage="com.kamamanufacturing.mobileapp"
             android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
             android:data="https://ahmednasser96ai.github.io/Mobile-APP/index.html#calc" />
-        <categories android:name="android.intent.category.LAUNCHER" />
     </shortcut>
 </shortcuts>

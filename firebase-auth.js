@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.2.1 — Auth (No Auto-Login on Reopen), Optional Recovery Email, OTP Reset, Cloud Sync & OneDrive Auto-Sync
+// KAMA Mobile APP (Demo) — Auth (No Auto-Login on Reopen), Optional Recovery Email, OTP Reset, Cloud Sync & OneDrive Auto-Sync
 // ============================================================================
 // 100% Free Firebase Spark Plan (No Credit Card / No Blaze / No IT Needed!)
 // - Every user has their own password (protects personal data per user).
@@ -831,7 +831,7 @@ async function callOneDriveWebhook(action, extra = {}) {
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data.ok) {
-    throw new Error(data.error || `Request failed (HTTP ${resp.status}). Update Apps Script to v1.1.0 first.`);
+    throw new Error(data.error || `Request failed (HTTP ${resp.status}). Update Apps Script to the latest version first.`);
   }
   return data;
 }

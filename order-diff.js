@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.2.0 — BOQ Revision Compare Engine (Zero Pricing)
+// KAMA Mobile APP (Demo) — BOQ Revision Compare Engine (Zero Pricing)
 // ============================================================================
 // Compares two versions of an order (Rev A vs Rev B) to highlight Added,
 // Removed, Modified (exact field deltas), and Unchanged items.

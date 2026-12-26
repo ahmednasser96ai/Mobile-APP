@@ -2568,7 +2568,7 @@ export function parseGistText(txt) {
 
 export function buildGistText(devices, killAll) {
   const lines = [
-    `# KAMA CAD & ERP Suite v${APP_VERSION} - Remote Access, Per-Device Password & Role List`,
+    `# KAMA CAD & ERP Suite (${APP_VERSION}) - Remote Access, Per-Device Password & Role List`,
     '# Format: DEVICE-ID | PASSWORD | Name | ROLE (ADMIN or USER)'
   ];
   if (killAll) lines.push('KILL_ALL');

@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.2.0 — Complete Bilingual EN / AR Dictionary (RTL/LTR)
+// KAMA Mobile APP (Demo) — Complete Bilingual EN / AR Dictionary (RTL/LTR)
 // ============================================================================
 
 const DICT = {
