@@ -1582,7 +1582,7 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
 [dir="rtl"] .export-opt { text-align: right; }
 [dir="rtl"] .export-opt-main { align-items: flex-start; }
 [dir="rtl"] .badge { direction: ltr; }
-[dir="rtl"] .auth-logo {
+.auth-logo {
   width: 48px;
   height: 48px;
   border-radius: 10px;
@@ -1593,7 +1593,6 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
   border: 1px solid rgba(15, 23, 42, 0.08);
 }
-.auth-head { flex-direction: row; }
 
 @media (max-width: 360px) {
   .brand-title { font-size: 14px; }
@@ -1626,9 +1625,20 @@ details.db-filters-card[open] .defaults-chev { transform: rotate(180deg); }
 }
 .auth-head {
   display: flex;
+  flex-direction: row;
   align-items: center;
+  direction: ltr;
+  text-align: left;
   gap: 12px;
   margin-bottom: 16px;
+}
+.auth-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.auth-head #btnAuthLang {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 @media (max-width: 380px) {
   .auth-card { padding: 15px 14px; }
