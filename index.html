@@ -48,13 +48,18 @@
             <input type="email" id="authEmail" class="mono" placeholder="name@kamamanufacturing.com" autocomplete="email">
           </div>
 
-          <div class="field" style="margin-bottom:10px;">
+          <div class="field" style="margin-bottom:8px;">
             <label for="authPass" data-i18n="password">Password</label>
             <div class="pass-wrap">
               <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password">
               <button type="button" class="pass-eye" data-toggle-pass="authPass" aria-label="Show password">👁️</button>
             </div>
           </div>
+
+          <label class="tgl-row" id="authRememberWrap" for="authRememberMe" style="margin:0 0 12px;">
+            <input type="checkbox" id="authRememberMe">
+            <span data-i18n="rememberMe">Remember me (stay signed in on this device)</span>
+          </label>
 
           <div id="authRecoveryWrap" style="margin-bottom:12px;" hidden>
             <div class="field" style="margin-bottom:6px;">

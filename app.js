@@ -14,6 +14,7 @@ import {
 } from './catalog.js';
 import {
   initFirebaseAuth,
+  isRememberMeEnabled,
   signInCompanyUser,
   signUpCompanyUser,
   signInWithGoogleAdmin,
@@ -3969,6 +3970,7 @@ function applyAuthStateUi(state) {
   if (accountBtn) accountBtn.hidden = true;
   if ($('authPass')) $('authPass').value = '';
   if ($('authEmail')) $('authEmail').value = '';
+  if ($('authRememberMe')) $('authRememberMe').checked = isRememberMeEnabled();
   overlay.hidden = false;
   formView.hidden = false;
   if (state.error) setAuthMsg(state.error, false, 'authMsg');
@@ -3978,9 +3980,11 @@ function setupAuthGate() {
   if (getNativeBridge()) {
     if ($('authAdminDivider')) $('authAdminDivider').hidden = true;
     if ($('btnAdminGoogle')) $('btnAdminGoogle').hidden = true;
-    if ($('installBanner')) $('installBanner').hidden = true;
-    if ($('iosBanner')) $('iosBanner').hidden = true;
+    if ($('installBar')) $('installBar').hidden = true;
+    if ($('iosInstallBar')) $('iosInstallBar').hidden = true;
   }
+  if ($('authRememberMe')) $('authRememberMe').checked = isRememberMeEnabled();
+
   const showOtpPanel = on => {
     $('authMainFields').hidden = Boolean(on);
     $('authOtpPanel').hidden = !on;
@@ -3999,6 +4003,7 @@ function setupAuthGate() {
     $('btnAuthModeUp').classList.toggle('active', isUp);
     $('authNameWrap').hidden = !isUp;
     $('authRecoveryWrap').hidden = !isUp;
+    if ($('authRememberWrap')) $('authRememberWrap').hidden = isUp;
     $('btnAuthForgot').hidden = isUp;
     $('btnAuthSubmit').textContent = (isUp ? t('createAccount', 'Create Account') : t('signIn', 'Sign In')) + ' →';
     $('authPass').setAttribute('autocomplete', isUp ? 'new-password' : 'current-password');
@@ -4009,10 +4014,11 @@ function setupAuthGate() {
   $('btnAuthModeIn').addEventListener('click', () => setAuthMode('in'));
   $('btnAuthModeUp').addEventListener('click', () => setAuthMode('up'));
 
-  // 1) Email + Password Sign In or Create Account (optional personal recovery email)
+  // 1) Email + Password Sign In or Create Account (optional personal recovery email + Remember Me)
   const submitAuth = async () => {
     const email = $('authEmail').value.trim();
     const pass = $('authPass').value;
+    const rememberMe = Boolean($('authRememberMe')?.checked);
     setAuthMsg('');
     $('authResetHelp').hidden = true;
     $('btnAuthSubmit').disabled = true;
@@ -4020,9 +4026,9 @@ function setupAuthGate() {
       if (_authMode === 'up') {
         const name = $('authName').value.trim();
         const recoveryEmail = $('authRecoveryEmail').value.trim();
-        await signUpCompanyUser(email, pass, name, recoveryEmail);
+        await signUpCompanyUser(email, pass, name, recoveryEmail, false);
       } else {
-        await signInCompanyUser(email, pass);
+        await signInCompanyUser(email, pass, rememberMe);
       }
     } catch (err) {
       setAuthMsg(formatFirebaseError(err), false);
@@ -4047,7 +4053,7 @@ function setupAuthGate() {
     $('authResetHelp').hidden = true;
     $('btnAdminGoogle').disabled = true;
     try {
-      await signInWithGoogleAdmin();
+      await signInWithGoogleAdmin(Boolean($('authRememberMe')?.checked));
     } catch (err) {
       setAuthMsg(formatFirebaseError(err), false);
     } finally {

@@ -12,6 +12,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/fireba
 import {
   getAuth,
   setPersistence,
+  browserLocalPersistence,
   inMemoryPersistence,
   browserSessionPersistence,
   onAuthStateChanged,
@@ -244,24 +245,41 @@ async function evaluateCurrentUser(user) {
 }
 
 const OAUTH_REDIRECT_FLAG = 'kama_oauth_redirect_pending';
+const REMEMBER_ME_KEY = 'kama_remember_me';
 let _authReadyPromise = null;
+
+export function isRememberMeEnabled() {
+  try { return localStorage.getItem(REMEMBER_ME_KEY) === '1'; } catch { return false; }
+}
+
+function setRememberMeEnabled(on) {
+  try {
+    if (on) localStorage.setItem(REMEMBER_ME_KEY, '1');
+    else localStorage.removeItem(REMEMBER_ME_KEY);
+  } catch {}
+}
 
 export function initFirebaseAuth(callback) {
   let unsub = null;
   let cancelled = false;
+  const rememberMe = isRememberMeEnabled();
   const pendingRedirect = (() => {
     try { return sessionStorage.getItem(OAUTH_REDIRECT_FLAG) === '1'; } catch { return false; }
   })();
 
   if (pendingRedirect) {
     try { sessionStorage.removeItem(OAUTH_REDIRECT_FLAG); } catch {}
+    const target = rememberMe ? browserLocalPersistence : inMemoryPersistence;
     _authReadyPromise = getRedirectResult(auth)
       .catch(() => null)
-      .finally(() => setPersistence(auth, inMemoryPersistence).catch(() => {}));
+      .finally(() => setPersistence(auth, target).catch(() => {}));
+  } else if (rememberMe) {
+    // User explicitly opted into Remember Me: keep Firebase encrypted session across app restarts
+    _authReadyPromise = setPersistence(auth, browserLocalPersistence).catch(() => {});
   } else {
     localStorage.removeItem('kama_approved_uid');
     localStorage.removeItem('kama_admin_uid');
-    // Always require fresh sign-in whenever the app is closed and reopened
+    // Default (unchecked): require fresh sign-in whenever the app is closed and reopened
     _authReadyPromise = signOut(auth)
       .catch(() => {})
       .then(() => setPersistence(auth, inMemoryPersistence).catch(() => {}));
@@ -330,17 +348,20 @@ export async function syncUserProfileToFirestore(user, initialRecoveryEmail = ''
   };
 }
 
-export async function signInCompanyUser(email, password) {
+export async function signInCompanyUser(email, password, rememberMe = false) {
   if (_authReadyPromise) await _authReadyPromise;
   const e = normalizeEmail(email);
   if (!isCompanyEmail(e)) {
     throw new Error(`Only @${ALLOWED_DOMAIN} emails are allowed.`);
   }
+  const keep = Boolean(rememberMe);
+  await setPersistence(auth, keep ? browserLocalPersistence : inMemoryPersistence);
   const cred = await signInWithEmailAndPassword(auth, e, password);
+  setRememberMeEnabled(keep);
   return cred.user;
 }
 
-export async function signUpCompanyUser(email, password, fullName, recoveryEmail = '') {
+export async function signUpCompanyUser(email, password, fullName, recoveryEmail = '', rememberMe = false) {
   if (_authReadyPromise) await _authReadyPromise;
   const e = normalizeEmail(email);
   if (!isCompanyEmail(e)) {
@@ -353,6 +374,8 @@ export async function signUpCompanyUser(email, password, fullName, recoveryEmail
   if (rec && !isPersonalRecoveryEmail(rec)) {
     throw new Error(`Recovery email must be a personal email (e.g. Gmail), not @${ALLOWED_DOMAIN}.`);
   }
+  const keep = Boolean(rememberMe);
+  await setPersistence(auth, keep ? browserLocalPersistence : inMemoryPersistence);
   const cleanName = String(fullName || '').trim() || e.split('@')[0];
   _pendingSignUpProfile = { email: e, name: cleanName, recoveryEmail: rec };
   let cred;
@@ -362,20 +385,25 @@ export async function signUpCompanyUser(email, password, fullName, recoveryEmail
     _pendingSignUpProfile = null;
     throw err;
   }
+  setRememberMeEnabled(keep);
   try {
     await updateProfile(cred.user, { displayName: cleanName });
   } catch {}
   return cred.user;
 }
 
-export async function signInWithGoogleAdmin() {
+export async function signInWithGoogleAdmin(rememberMe = isRememberMeEnabled()) {
   if (_authReadyPromise) await _authReadyPromise;
+  const keep = Boolean(rememberMe);
+  await setPersistence(auth, keep ? browserLocalPersistence : inMemoryPersistence);
   try {
     const cred = await signInWithPopup(auth, googleProvider);
+    setRememberMeEnabled(keep);
     return cred.user;
   } catch (err) {
     const code = String((err && err.code) || '').toLowerCase();
     if (code.includes('popup-blocked')) {
+      setRememberMeEnabled(keep);
       await setPersistence(auth, browserSessionPersistence);
       try { sessionStorage.setItem(OAUTH_REDIRECT_FLAG, '1'); } catch {}
       await signInWithRedirect(auth, googleProvider);
@@ -518,9 +546,11 @@ export async function deleteResetRequest(reqId) {
 }
 
 export async function signOutCompanyUser() {
+  setRememberMeEnabled(false);
   localStorage.removeItem('kama_approved_uid');
   localStorage.removeItem('kama_admin_uid');
   await signOut(auth);
+  await setPersistence(auth, inMemoryPersistence).catch(() => {});
 }
 
 export async function fetchAllRegisteredUsers() {
