@@ -26,7 +26,7 @@
         <img src="./logo.png" alt="KAMA Logo" width="48" height="48" class="auth-logo">
         <div>
           <h2 class="auth-title">kama mobile APP</h2>
-          <div class="auth-sub">Construction Sector • v1.1.0 • Company Access</div>
+          <div class="auth-sub">Construction Sector • v1.2.0 • Company Access</div>
         </div>
         <button type="button" class="icon-btn lang-btn" id="btnAuthLang" style="margin-inline-start:auto;" aria-label="Switch language">عربي</button>
       </div>
@@ -140,7 +140,7 @@
       </button>
     </div>
     <div class="app-bar-meta">
-      <div class="brand-sub"><span>v1.1.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
+      <div class="brand-sub"><span>v1.2.0</span><span>•</span><span id="lblNetMode">Offline Ready</span></div>
       <div class="top-right">
         <button type="button" class="icon-btn lang-btn" id="btnLang" aria-label="Switch language" title="AR / EN">ع</button>
         <button type="button" class="icon-btn" id="btnAccount" aria-label="Account settings" title="Account settings" hidden>👤</button>
@@ -204,6 +204,7 @@
           <button type="button" class="btn btn-sm btn-teal" id="btnAddManual" data-i18n="addItem" style="flex:1;">➕ Add Item</button>
           <button type="button" class="btn btn-sm" id="btnOpenTemplates" data-i18n="templates" style="flex:1;">⭐ Templates</button>
           <button type="button" class="btn btn-sm" id="btnOpenHistory" data-i18n="history" style="flex:1;">🕘 History</button>
+          <button type="button" class="btn btn-sm" id="btnOpenCompare" data-i18n="compareRev" style="flex:1.1;">🔀 Compare Rev</button>
           <button type="button" class="btn btn-sm btn-green" id="btnOpenExport" data-i18n="exportShare" style="flex:1.15;" disabled>📤 Export / Share</button>
         </div>
       </div>
@@ -393,7 +394,7 @@
       <!-- COLLAPSIBLE GUIDED SPEC SEARCH (clean blank selects like Excel Search) -->
       <details class="card db-filters-card" id="dbFiltersDetails" open>
         <summary>
-          <span>🔍 Guided Spec Search</span>
+          <span data-i18n="guidedSearch">🔍 Guided Spec Search</span>
           <span class="defaults-summary-right">
             <span class="defaults-pill" id="lblDbFiltersBadge">14 criteria</span>
             <span class="defaults-chev" aria-hidden="true">▼</span>
@@ -401,88 +402,88 @@
         </summary>
         <div class="db-filters-body">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
-            <span class="muted">Select only the specs you know — inapplicable fields lock automatically.</span>
-            <button type="button" class="btn btn-xs btn-red" id="btnResetDb">🔄 Reset All</button>
+            <span class="muted" data-i18n="dbHint">Select only the specs you know — inapplicable fields lock automatically.</span>
+            <button type="button" class="btn btn-xs btn-red" id="btnResetDb" data-i18n="resetAll">🔄 Reset All</button>
           </div>
 
           <div class="field" style="margin-bottom:9px;">
             <label for="dbQ" class="sr-only">Keyword or SAP code search</label>
             <div class="search-wrap">
-              <input type="text" id="dbQ" placeholder="Quick search by keyword or SAP code (e.g. 1021738, VOED, 800)...">
+              <input type="text" id="dbQ" data-i18n-ph="dbQuickPh" placeholder="Quick search by keyword or SAP code (e.g. 1021738, VOED, 800)...">
               <button type="button" class="search-clear" id="btnClearDbSearch" aria-label="Clear search" hidden>✕</button>
             </div>
           </div>
 
           <div class="db-criteria-grid">
             <div class="field" id="dbWrapFamily">
-              <label for="dbFFamily">Family</label>
+              <label for="dbFFamily" data-i18n="fFamily">Family</label>
               <select id="dbFFamily" data-facet="Family"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapType">
-              <label for="dbFType">Type</label>
+              <label for="dbFType" data-i18n="fType">Type</label>
               <select id="dbFType" data-facet="Type"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapFittingType">
-              <label for="dbFFitType">Fitting Type</label>
+              <label for="dbFFitType" data-i18n="fFitType">Fitting Type</label>
               <select id="dbFFitType" data-facet="FittingType"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapWithCover">
-              <label for="dbFWithCov">With Cover</label>
+              <label for="dbFWithCov" data-i18n="fWithCov">With Cover</label>
               <select id="dbFWithCov" data-facet="WithCover"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapCoverTH">
-              <label for="dbFCovTh">Cover Thickness</label>
+              <label for="dbFCovTh" data-i18n="fCovTh">Cover Thickness</label>
               <select id="dbFCovTh" data-facet="CoverTH"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapFinish">
-              <label for="dbFFin">Finish</label>
+              <label for="dbFFin" data-i18n="fFin">Finish</label>
               <select id="dbFFin" data-facet="Finish"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapRungSpacing">
-              <label for="dbFRungSp">Rung Spacing</label>
+              <label for="dbFRungSp" data-i18n="fRungSp">Rung Spacing</label>
               <select id="dbFRungSp" data-facet="RungSpacing"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapRungSize">
-              <label for="dbFRungSz">Rung Size</label>
+              <label for="dbFRungSz" data-i18n="fRungSz">Rung Size</label>
               <select id="dbFRungSz" data-facet="RungSize"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapL">
-              <label for="dbFL">Length (L)</label>
+              <label for="dbFL" data-i18n="fL">Length (L)</label>
               <select id="dbFL" data-facet="L"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapW1">
-              <label for="dbFW1">Width 1 (W1)</label>
+              <label for="dbFW1" data-i18n="fW1">Width 1 (W1)</label>
               <select id="dbFW1" data-facet="W1"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapW2">
-              <label for="dbFW2">Width 2 (W2)</label>
+              <label for="dbFW2" data-i18n="fW2">Width 2 (W2)</label>
               <select id="dbFW2" data-facet="W2"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapH">
-              <label for="dbFH">Height (H)</label>
+              <label for="dbFH" data-i18n="fH">Height (H)</label>
               <select id="dbFH" data-facet="H"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapTH">
-              <label for="dbFTh">Thickness (T)</label>
+              <label for="dbFTh" data-i18n="fTH">Thickness (T)</label>
               <select id="dbFTh" data-facet="TH"><option value=""></option></select>
             </div>
             <div class="field" id="dbWrapR">
-              <label for="dbFR">Radius (R)</label>
+              <label for="dbFR" data-i18n="fR">Radius (R)</label>
               <select id="dbFR" data-facet="R"><option value=""></option></select>
             </div>
           </div>
 
           <div class="chip-strip">
             <label class="q-chip" id="dbSwapWChip" for="dbSwapW">
-              <input type="checkbox" id="dbSwapW" style="margin:0;"> Match W1/W2 Either Order
+              <input type="checkbox" id="dbSwapW" style="margin:0;"> <span data-i18n="dbSwapW">Match W1/W2 Either Order</span>
             </label>
-            <button type="button" class="q-chip" data-db-preset="ST_TRAY">Straight Tray</button>
-            <button type="button" class="q-chip" data-db-preset="ST_TRUNK">Straight Trunk</button>
-            <button type="button" class="q-chip" data-db-preset="ST_COVER">Straight Cover</button>
-            <button type="button" class="q-chip" data-db-preset="HT">H.TEE</button>
-            <button type="button" class="q-chip" data-db-preset="CR">C.Reducer</button>
-            <button type="button" class="q-chip" data-db-preset="HE90">H.Elbow 90</button>
-            <button type="button" class="q-chip" data-db-preset="LADDER">Ladder</button>
+            <button type="button" class="q-chip" data-db-preset="ST_TRAY" data-i18n="preStTray">Straight Tray</button>
+            <button type="button" class="q-chip" data-db-preset="ST_TRUNK" data-i18n="preStTrunk">Straight Trunk</button>
+            <button type="button" class="q-chip" data-db-preset="ST_COVER" data-i18n="preStCov">Straight Cover</button>
+            <button type="button" class="q-chip" data-db-preset="HT" data-i18n="preHt">H.TEE</button>
+            <button type="button" class="q-chip" data-db-preset="CR" data-i18n="preCr">C.Reducer</button>
+            <button type="button" class="q-chip" data-db-preset="HE90" data-i18n="preHe90">H.Elbow 90</button>
+            <button type="button" class="q-chip" data-db-preset="LADDER" data-i18n="preLadder">Ladder</button>
           </div>
         </div>
       </details>
@@ -505,11 +506,11 @@
         </div>
         <div class="form-grid">
           <div class="field">
-            <label for="cType">Product (CAD Type)</label>
+            <label for="cType" data-i18n="cProdLbl">Product (CAD Type)</label>
             <select id="cType"></select>
           </div>
           <div class="field">
-            <label for="cLine">Line / Material</label>
+            <label for="cLine" data-i18n="cLineLbl">Line / Material</label>
             <select id="cLine">
               <option value="TRAY">Tray (Steel 7.85)</option>
               <option value="TRUNK">Trunk (Steel 7.85)</option>
@@ -517,23 +518,23 @@
             </select>
           </div>
           <div class="field">
-            <label for="cW1">W1 (mm)</label>
+            <label for="cW1" data-i18n="cW1Lbl">W1 (mm)</label>
             <input type="number" inputmode="numeric" id="cW1" list="stdWidths" value="300" min="1">
           </div>
           <div class="field hi-w2" id="cW2Wrap">
-            <label for="cW2">W2 / Branch (mm)</label>
+            <label for="cW2" data-i18n="cW2Lbl">W2 / Branch (mm)</label>
             <input type="number" inputmode="numeric" id="cW2" list="stdWidths" value="150" min="1">
           </div>
           <div class="field" id="cW3Wrap" hidden>
-            <label for="cW3">W3 (3-Way Tee)</label>
+            <label for="cW3" data-i18n="cW3Lbl">W3 (3-Way Tee)</label>
             <input type="number" inputmode="numeric" id="cW3" list="stdWidths" value="300" min="1">
           </div>
           <div class="field" id="cHWrap">
-            <label for="cH" id="cHLabel">Height H (mm)</label>
+            <label for="cH" id="cHLabel" data-i18n="cHLbl">Height H (mm)</label>
             <input type="number" inputmode="numeric" id="cH" list="stdHeights" value="100" min="1">
           </div>
           <div class="field">
-            <label for="cTH">Thickness TH (mm)</label>
+            <label for="cTH" data-i18n="cThLbl">Thickness TH (mm)</label>
             <select id="cTH">
               <option value="1.0">1.0</option>
               <option value="1.25">1.25</option>
@@ -543,33 +544,33 @@
             </select>
           </div>
           <div class="field" id="cLWrap">
-            <label for="cL">Length L (mm)</label>
+            <label for="cL" data-i18n="cLLbl">Length L (mm)</label>
             <input type="number" inputmode="numeric" id="cL" value="3000" min="1">
           </div>
           <div class="field" id="cRAngWrap">
-            <label for="cR">Radius R / Angle °</label>
+            <label for="cR" data-i18n="cRLbl">Radius R / Angle °</label>
             <div style="display:flex; gap:5px;">
               <input type="number" inputmode="numeric" id="cR" value="200" min="30" aria-label="Radius R">
               <input type="number" inputmode="numeric" id="cAng" value="90" min="1" max="180" aria-label="Angle degrees">
             </div>
           </div>
           <div class="field">
-            <label for="cQty">Quantity (Qty)</label>
+            <label for="cQty" data-i18n="cQtyLbl">Quantity (Qty)</label>
             <input type="number" inputmode="numeric" id="cQty" value="1" min="1">
           </div>
           <div class="field">
-            <label for="cFin">Finish</label>
+            <label for="cFin" data-i18n="cFinLbl">Finish</label>
             <select id="cFin"></select>
           </div>
           <div class="field" id="cCustomRalWrap" hidden>
-            <label for="cCustomRal">RAL Code (4 digits)</label>
+            <label for="cCustomRal" data-i18n="cRalLbl">RAL Code (4 digits)</label>
             <input type="text" inputmode="numeric" id="cCustomRal" class="mono" maxlength="4" value="7032">
           </div>
         </div>
 
         <div class="btn-row" style="margin-top:9px;" id="cWithCovRow">
           <label class="q-chip" for="cWithCov">
-            <input type="checkbox" id="cWithCov" style="margin:0;"> With Cover (+W.C)
+            <input type="checkbox" id="cWithCov" style="margin:0;"> <span data-i18n="cWithCovLbl">With Cover (+W.C)</span>
           </label>
           <select id="cCovTh" aria-label="Cover thickness" hidden style="min-height:32px; padding:4px 9px; border-radius:8px; border:1px solid var(--border-strong); background:var(--input-bg); color:var(--text); font-size:12px; font-weight:700;">
             <option value="1.25">+C1.25</option>
@@ -578,24 +579,31 @@
           </select>
         </div>
 
+        <div class="svg-preview-box">
+          <div class="svg-preview-hdr">
+            <span data-i18n="svgTitle">📐 Live Blueprint Preview</span>
+          </div>
+          <div class="svg-preview-host" id="calcSvgPreview"></div>
+        </div>
+
         <div class="calc-res">
           <div id="calcWarn" class="calc-warn" hidden></div>
-          <div style="font-size:11.5px; color:#CBD5E1; font-weight:700;">Estimated Flat Pattern &amp; Weight (KAMA)</div>
+          <div style="font-size:11.5px; color:#CBD5E1; font-weight:700;" data-i18n="calcEstTitle">Estimated Flat Pattern &amp; Weight (KAMA)</div>
           <div class="calc-grid">
-            <div class="calc-metric"><div class="k">Flat Width</div><div class="v" id="resFlat">514 mm</div></div>
-            <div class="calc-metric"><div class="k">Unit Weight (Net)</div><div class="v" id="resWt">18.16 kg</div></div>
-            <div class="calc-metric"><div class="k">Total Weight</div><div class="v" id="resTotWt">18.16 kg</div></div>
-            <div class="calc-metric"><div class="k">Total Paint Area</div><div class="v" id="resArea">3.08 m²</div></div>
+            <div class="calc-metric"><div class="k" data-i18n="resFlatLbl">Flat Width</div><div class="v" id="resFlat">514 mm</div></div>
+            <div class="calc-metric"><div class="k" data-i18n="resWtLbl">Unit Weight (Net)</div><div class="v" id="resWt">18.16 kg</div></div>
+            <div class="calc-metric"><div class="k" data-i18n="resTotWtLbl">Total Weight</div><div class="v" id="resTotWt">18.16 kg</div></div>
+            <div class="calc-metric"><div class="k" data-i18n="resAreaLbl">Total Paint Area</div><div class="v" id="resArea">3.08 m²</div></div>
           </div>
           <div class="calc-note" id="calcGeomNote"></div>
-          <div style="font-size:11.5px; color:#CBD5E1; font-weight:700; margin-top:12px;">SAP / Database Description (Auto Naming Rule)</div>
+          <div style="font-size:11.5px; color:#CBD5E1; font-weight:700; margin-top:12px;" data-i18n="sapDescLbl">SAP / Database Description (Auto Naming Rule)</div>
           <div class="sap-name-box" id="resSapName">HDG ST W300 H100 TH1.5 L3000 50 M</div>
           <div class="char-meter ok" id="resCharMeter">
             <span id="resCharTxt">33 / 40 chars — Within SAP limit ✓</span>
             <div class="btn-row">
-              <button type="button" class="btn btn-xs btn-teal" id="btnCalcAddOrder">➕ Add to Order</button>
-              <button type="button" class="btn btn-xs btn-amber" id="btnCalcSearchDb">🔍 Match in DB</button>
-              <button type="button" class="btn btn-xs btn-sky" id="btnCalcCopySap">📋 Copy Name</button>
+              <button type="button" class="btn btn-xs btn-teal" id="btnCalcAddOrder" data-i18n="addToOrder">➕ Add to Order</button>
+              <button type="button" class="btn btn-xs btn-amber" id="btnCalcSearchDb" data-i18n="matchInDb">🔍 Match in DB</button>
+              <button type="button" class="btn btn-xs btn-sky" id="btnCalcCopySap" data-i18n="copyName">📋 Copy Name</button>
             </div>
           </div>
         </div>
@@ -629,7 +637,7 @@
           <span class="muted" id="lblAdminDbStatus">Local</span>
         </div>
         <button type="button" class="btn btn-blue btn-full" id="btnPublishCompanyDb" data-i18n="publishDb">☁️ Publish Local DB to All Users</button>
-        <div class="auth-divider"><span data-i18n="odDivider">ONEDRIVE / CLOUD AUTO-SYNC</span></div>
+        <div class="auth-divider"><span data-i18n="odDivider">ONEDRIVE / CLOUD AUTO-SYNC</span><span class="od-badge" id="lblOneDriveBadge" hidden></span></div>
         <div class="field" style="margin-bottom:8px;">
           <label for="inpOneDriveUrl" data-i18n="odUrlLbl">OneDrive / SharePoint / Google Drive Excel Link</label>
           <input type="url" id="inpOneDriveUrl" class="mono" placeholder="https://1drv.ms/x/..." autocomplete="off">
@@ -816,7 +824,7 @@
   <div class="modal-bg" id="mdlEditRow" role="dialog" aria-modal="true" aria-labelledby="editRowTitle">
     <div class="modal-sheet">
       <div class="modal-hdr">
-        <div class="modal-title" id="editRowTitle">Edit Item</div>
+        <div class="modal-title" id="editRowTitle" data-i18n="editItemTitle">Edit Item</div>
         <button type="button" class="close-x" data-close-modal="mdlEditRow" aria-label="Close">✕</button>
       </div>
       <div class="field" style="margin-bottom:8px;">
@@ -860,8 +868,8 @@
         <div class="field" id="erCovThWrap"><label for="erCovTh">Cover TH (mm)</label><input type="number" inputmode="decimal" step="0.05" id="erCovTh" list="stdTh" placeholder="1.25 / 1.5"></div>
       </div>
       <div class="btn-row">
-        <button type="button" class="btn btn-sky" id="btnSaveEditRow" style="flex:2;">💾 Save &amp; Match</button>
-        <button type="button" class="btn btn-red" id="btnDelEditRow" style="flex:1;">🗑️ Delete</button>
+        <button type="button" class="btn btn-sky" id="btnSaveEditRow" data-i18n="saveMatchBtn" style="flex:2;">💾 Save &amp; Match</button>
+        <button type="button" class="btn btn-red" id="btnDelEditRow" data-i18n="delBtn" style="flex:1;">🗑️ Delete</button>
       </div>
     </div>
   </div>
@@ -870,10 +878,10 @@
   <div class="modal-bg" id="mdlBulk" role="dialog" aria-modal="true" aria-labelledby="bulkTitle">
     <div class="modal-sheet">
       <div class="modal-hdr">
-        <div class="modal-title" id="bulkTitle">✏️ Bulk Edit Selected Items</div>
+        <div class="modal-title" id="bulkTitle" data-i18n="bulkTitle">✏️ Bulk Edit Selected Items</div>
         <button type="button" class="close-x" data-close-modal="mdlBulk" aria-label="Close">✕</button>
       </div>
-      <div class="muted" style="margin-bottom:10px;">Leave any field blank / "No change" to keep its current value.</div>
+      <div class="muted" style="margin-bottom:10px;" data-i18n="bulkHint">Leave any field blank / "No change" to keep its current value.</div>
       <div class="form-grid" style="margin-bottom:12px;">
         <div class="field">
           <label for="bkFin">Change Finish</label>
@@ -915,7 +923,7 @@
           <input type="number" inputmode="decimal" step="0.05" id="bkCovTh" list="stdTh" placeholder="1.25 / 1.5">
         </div>
       </div>
-      <button type="button" class="btn btn-sky btn-full" id="btnApplyBulk">✅ Apply &amp; Re-Match</button>
+      <button type="button" class="btn btn-sky btn-full" id="btnApplyBulk" data-i18n="bulkApply">✅ Apply &amp; Re-Match</button>
     </div>
   </div>
 
@@ -948,10 +956,10 @@
   <div class="modal-bg" id="mdlSheetPicker" role="dialog" aria-modal="true" aria-labelledby="sheetPickTitle">
     <div class="modal-sheet">
       <div class="modal-hdr">
-        <div class="modal-title" id="sheetPickTitle">📄 Select Worksheet</div>
+        <div class="modal-title" id="sheetPickTitle" data-i18n="sheetPickTitle">📄 Select Worksheet</div>
         <button type="button" class="close-x" id="sheetPickerClose" aria-label="Cancel">✕</button>
       </div>
-      <div class="muted" style="margin-bottom:10px;">This Excel workbook has multiple sheets — choose the sheet containing the order table:</div>
+      <div class="muted" style="margin-bottom:10px;" data-i18n="sheetPickHint">This Excel workbook has multiple sheets — choose the sheet containing the order table:</div>
       <div class="sheet-pick-list" id="sheetPickerList"></div>
     </div>
   </div>
@@ -960,7 +968,7 @@
   <div class="modal-bg" id="mdlDev" role="dialog" aria-modal="true" aria-labelledby="devMdlTitle">
     <div class="modal-sheet">
       <div class="modal-hdr">
-        <div class="modal-title" id="devMdlTitle">Add Device</div>
+        <div class="modal-title" id="devMdlTitle" data-i18n="addDevTitle">Add Device</div>
         <button type="button" class="close-x" data-close-modal="mdlDev" aria-label="Close">✕</button>
       </div>
       <div class="field" style="margin-bottom:8px;">
@@ -1043,7 +1051,7 @@
   <div class="modal-bg" id="mdlSetRecovery" role="dialog" aria-modal="true" aria-labelledby="recMdlTitle">
     <div class="modal-sheet" style="max-width:440px;">
       <div class="modal-hdr">
-        <div class="modal-title" id="recMdlTitle">📧 Set Recovery Email</div>
+        <div class="modal-title" id="recMdlTitle" data-i18n="setRecTitle">📧 Set Recovery Email</div>
         <button type="button" class="close-x" data-close-modal="mdlSetRecovery" aria-label="Close">✕</button>
       </div>
       <div class="auth-hint" style="margin-bottom:12px;">
@@ -1069,7 +1077,7 @@
   <div class="modal-bg" id="mdlRefGuide" role="dialog" aria-modal="true" aria-labelledby="refMdlTitle">
     <div class="modal-sheet" style="max-width:520px;">
       <div class="modal-hdr">
-        <div class="modal-title" id="refMdlTitle">📐 Quick Technical Spec Guide</div>
+        <div class="modal-title" id="refMdlTitle" data-i18n="refGuideTitle">📐 Quick Technical Spec Guide</div>
         <button type="button" class="close-x" data-close-modal="mdlRefGuide" aria-label="Close">✕</button>
       </div>
       <div class="ref-h">Standard Dimensions (mm)</div>
@@ -1144,11 +1152,55 @@
     </div>
   </div>
 
+  <!-- MODAL: BOQ REVISION COMPARE (Rev A vs Rev B — Zero Pricing) -->
+  <div class="modal-bg" id="mdlCompare" role="dialog" aria-modal="true" aria-labelledby="cmpMdlTitle">
+    <div class="modal-sheet" style="max-width:540px;">
+      <div class="modal-hdr">
+        <div class="modal-title" id="cmpMdlTitle" data-i18n="cmpTitle">🔀 Compare BOQ Revisions (Rev A vs Rev B)</div>
+        <button type="button" class="close-x" data-close-modal="mdlCompare" aria-label="Close">✕</button>
+      </div>
+      <div class="field" style="margin-bottom:8px;">
+        <label for="cmpSelA" data-i18n="cmpRevALbl">Base / Old Revision (Rev A)</label>
+        <div class="diff-pick-row">
+          <select id="cmpSelA"></select>
+          <label class="btn btn-xs" for="inpCmpFileA" data-i18n="cmpUpload">📄 Upload File</label>
+          <input type="file" id="inpCmpFileA" accept=".xlsx,.xls,.csv" class="sr-only">
+        </div>
+      </div>
+      <div class="field" style="margin-bottom:10px;">
+        <label for="cmpSelB" data-i18n="cmpRevBLbl">New Revision (Rev B)</label>
+        <div class="diff-pick-row">
+          <select id="cmpSelB"></select>
+          <label class="btn btn-xs" for="inpCmpFileB" data-i18n="cmpUpload">📄 Upload File</label>
+          <input type="file" id="inpCmpFileB" accept=".xlsx,.xls,.csv" class="sr-only">
+        </div>
+      </div>
+      <button type="button" class="btn btn-sky btn-full" id="btnRunCompare" data-i18n="cmpRun" style="margin-bottom:8px;">⚡ Compare Now</button>
+      <div id="cmpResultsWrap" hidden>
+        <div class="diff-kpis" id="cmpKpis"></div>
+        <div class="btn-row" style="margin-bottom:8px; justify-content:space-between; flex-wrap:wrap;">
+          <div class="chip-strip" id="cmpFilterChips" style="margin:0;">
+            <button type="button" class="q-chip active" data-cmp-flt="ALL" data-i18n="cmpAll">All</button>
+            <button type="button" class="q-chip" data-cmp-flt="ADDED" data-i18n="cmpAdded">Added</button>
+            <button type="button" class="q-chip" data-cmp-flt="REMOVED" data-i18n="cmpRemoved">Removed</button>
+            <button type="button" class="q-chip" data-cmp-flt="MODIFIED" data-i18n="cmpModified">Modified</button>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-xs btn-amber" id="btnCmpCopy" data-i18n="cmpCopy">📋 Copy Diff</button>
+            <button type="button" class="btn btn-xs btn-green" id="btnCmpExport" data-i18n="cmpExport">📊 Export Diff Excel</button>
+          </div>
+        </div>
+        <div id="cmpResultsList"></div>
+      </div>
+      <div class="muted" id="cmpEmptyHint" style="font-size:12px; text-align:center; padding:10px;" data-i18n="cmpEmpty">Choose two revisions (current / history / Excel) and tap "Compare Now".</div>
+    </div>
+  </div>
+
   <!-- MODAL: CUSTOM CONFIRM / ALERT DIALOG -->
   <div class="modal-bg" id="mdlConfirm" role="alertdialog" aria-modal="true" aria-labelledby="cfTitle" style="z-index:140;">
     <div class="modal-sheet" style="max-width:440px;">
       <div class="modal-hdr">
-        <div class="modal-title" id="cfTitle">Confirm</div>
+        <div class="modal-title" id="cfTitle" data-i18n="confirmTitle">Confirm</div>
       </div>
       <div id="cfMessage" style="font-size:13.5px; line-height:1.6; margin-bottom:16px; white-space:pre-line;"></div>
       <div class="btn-row">

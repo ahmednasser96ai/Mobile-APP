@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.1.0 — Auth, Optional Recovery Email, OTP Reset, Cloud Sync & OneDrive Auto-Sync
+// KAMA Mobile APP v1.2.0 — Auth, Optional Recovery Email, OTP Reset, Cloud Sync & OneDrive Auto-Sync
 // ============================================================================
 // 100% Free Firebase Spark Plan (No Credit Card / No Blaze / No IT Needed!)
 // - Every user has their own password (protects personal data per user).

@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.1.0 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v1.2.0 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -54,6 +54,8 @@ import {
   MAIN_ADMIN_EMAIL
 } from './firebase-auth.js';
 import { applyLanguage, getLang, t, tStatus } from './i18n.js';
+import { buildCadSvg } from './cad-svg.js';
+import { compareOrderRevisions, buildRevisionDiffSummaryText, buildRevisionDiffAoa } from './order-diff.js';
 import {
   escHtml,
   parseNum,
@@ -1322,6 +1324,21 @@ function printTechnicalSubmittal() {
       <div><b>Est. Total Weight:</b> ${p.totalWtKg.toFixed(1)} kg (${p.totalTons.toFixed(2)} ton)</div>
       <div><b>Prepared By:</b> ${escHtml(STATE.userEmail || 'Technical Team')}</div>
     </div>
+    ${(() => {
+      const seenTypes = new Set();
+      const samples = [];
+      for (const r of STATE.poRows) {
+        const k = String(r.CadType || '').toUpperCase();
+        if (!k || k === 'HARDWARE' || k === 'OTHER' || seenTypes.has(k)) continue;
+        seenTypes.add(k);
+        samples.push(r);
+        if (samples.length >= 6) break;
+      }
+      if (!samples.length) return '';
+      return '<div class="submittal-diagrams">' + samples.map(r =>
+        `<div class="submittal-diag-card">${buildCadSvg(r, { print: true, width: 220, height: 112 })}<div class="submittal-diag-cap">${escHtml(r.CadType)} W${fmtNum(r.W1)}${r.W2 > 0 ? '-' + fmtNum(r.W2) : ''} H${fmtNum(r.H)}</div></div>`
+      ).join('') + '</div>';
+    })()}
     <table class="submittal-tbl">
       <thead>
         <tr><th>SN</th><th>Type</th><th>Dimensions (mm)</th><th>Finish</th><th>Cover</th><th>Qty</th><th>Est. kg</th><th>SAP Code</th></tr>
@@ -1640,10 +1657,19 @@ async function pullCompanyDatabase(silent = false, isAutoUpdate = false) {
 
 async function loadOneDriveAdminStatus() {
   const lbl = $('lblOneDriveStatus');
+  const badge = $('lblOneDriveBadge');
   if (!lbl || !STATE.userIsAdmin || !navigator.onLine) return;
+  const setBadge = (cls, txt) => {
+    if (!badge) return;
+    if (!txt) { badge.hidden = true; return; }
+    badge.hidden = false;
+    badge.className = 'od-badge ' + cls;
+    badge.textContent = txt;
+  };
   try {
     const st = await getOneDriveSyncStatus();
     if (!st.configured) {
+      setBadge('', '');
       lbl.textContent = getLang() === 'ar'
         ? 'غير مربوط بعد — الصق رابط مشاركة الملف (Anyone with the link can view).'
         : 'Not linked yet — paste a sharing link ("Anyone with the link can view").';
@@ -1652,11 +1678,15 @@ async function loadOneDriveAdminStatus() {
     const lastSync = st.lastSync ? new Date(st.lastSync).toLocaleString('en-GB') : '—';
     const trig = st.autoTriggerActive ? '⏱️ Auto 15m ON' : '⚠️ Run setupAutoSyncTrigger once in Apps Script';
     const err = st.lastError ? `\n⚠️ ${st.lastError}` : '';
+    if (st.lastError) setBadge('err', '⚠️ Error');
+    else if (!st.autoTriggerActive) setBadge('warn', '⚠️ Manual');
+    else setBadge('ok', '⏱️ 15m ON');
     lbl.textContent = `Linked: ${st.lastFile || st.urlPreview} • Last sync: ${lastSync} • ${trig}${err}`;
   } catch {
+    setBadge('warn', '⚠️ v1.1+');
     lbl.textContent = getLang() === 'ar'
-      ? 'حدّث كود Google Apps Script إلى v1.1.0 لتفعيل المزامنة التلقائية من OneDrive.'
-      : 'Update Google Apps Script to v1.1.0 to enable OneDrive auto-sync.';
+      ? 'حدّث كود Google Apps Script إلى v1.1.0+ لتفعيل المزامنة التلقائية من OneDrive.'
+      : 'Update Google Apps Script to v1.1.0+ to enable OneDrive auto-sync.';
   }
 }
 
@@ -2231,7 +2261,10 @@ function updateCalc() {
   $('cW3Wrap').hidden = baseTyp !== 'HT';
   $('cHWrap').hidden = isCov && !needsBodyHForCov;
   if ($('cHLabel')) {
-    $('cHLabel').textContent = needsBodyHForCov ? 'Body Height H (Arc Radius)' : 'Height H (mm)';
+    const isAr = getLang() === 'ar';
+    $('cHLabel').textContent = needsBodyHForCov
+      ? (isAr ? 'ارتفاع الجسم H (نصف قطر القوس)' : 'Body Height H (Arc Radius)')
+      : t('cHLbl', 'Height H (mm)');
   }
   $('cLWrap').hidden = !['ST', 'SD', 'SC_COV', 'CCHAN'].includes(typ);
   $('cRAngWrap').hidden = !['HE', 'VOE', 'VIE', 'HT', 'HC'].includes(baseTyp);
@@ -2280,6 +2313,154 @@ function updateCalc() {
     meter.className = 'char-meter over';
     mTxt.textContent = `${res.sapLen} / 40 chars — Exceeds SAP limit by ${res.sapLen - 40} char(s)!`;
   }
+
+  const svgHost = $('calcSvgPreview');
+  if (svgHost) {
+    svgHost.innerHTML = buildCadSvg({
+      typ, line,
+      w1: $('cW1').value,
+      w2: $('cW2').value,
+      w3: $('cW3').value,
+      h: $('cH').value,
+      th: $('cTH').value,
+      L: $('cL').value,
+      R: $('cR').value,
+      ang: $('cAng').value,
+      withCov
+    }, { width: 360, height: 184 });
+  }
+}
+
+// ---------------- BOQ Revision Compare (Rev A vs Rev B) ----------------
+const _cmpUploads = { A: null, B: null };
+let _lastDiff = null;
+let _lastDiffNames = { a: 'Rev A', b: 'Rev B' };
+let _cmpFilter = 'ALL';
+
+async function populateCompareSelectors() {
+  const hist = await getOrderHistory();
+  const isAr = getLang() === 'ar';
+  const buildOpts = side => {
+    const opts = [];
+    if (STATE.poRows.length > 0) {
+      const nm = STATE.poSourceName || (isAr ? 'الطلب الحالي' : 'Current Order');
+      opts.push(`<option value="CUR">${escHtml((isAr ? 'الحالي: ' : 'Current: ') + nm)} (${STATE.poRows.length})</option>`);
+    }
+    if (_cmpUploads[side]) {
+      opts.push(`<option value="FILE:${side}">${escHtml((isAr ? 'ملف: ' : 'File: ') + _cmpUploads[side].name)} (${_cmpUploads[side].rows.length})</option>`);
+    }
+    for (const h of hist) {
+      opts.push(`<option value="HIST:${escHtml(h.id)}">${escHtml(h.name || 'Order')} (${(h.rows || []).length})</option>`);
+    }
+    return opts.join('');
+  };
+  const selA = $('cmpSelA');
+  const selB = $('cmpSelB');
+  if (selA) {
+    selA.innerHTML = buildOpts('A');
+    if (_cmpUploads.A) selA.value = 'FILE:A';
+    else if (hist.length > 0) selA.value = 'HIST:' + hist[0].id;
+  }
+  if (selB) {
+    selB.innerHTML = buildOpts('B');
+    if (_cmpUploads.B) selB.value = 'FILE:B';
+    else if (STATE.poRows.length > 0) selB.value = 'CUR';
+    else if (hist.length > 1) selB.value = 'HIST:' + hist[1].id;
+  }
+}
+
+async function resolveCompareSource(val) {
+  if (!val) return null;
+  if (val === 'CUR') return { name: STATE.poSourceName || 'Current Order', rows: STATE.poRows };
+  if (val.startsWith('FILE:')) {
+    const s = val.slice(5);
+    return _cmpUploads[s] || null;
+  }
+  if (val.startsWith('HIST:')) {
+    const id = val.slice(5);
+    const hist = await getOrderHistory();
+    const f = hist.find(x => x.id === id);
+    return f ? { name: f.name || 'Saved Order', rows: f.rows || [] } : null;
+  }
+  return null;
+}
+
+async function handleCompareFileUpload(side, e) {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  setLoading(true, 'Reading revision file...', f.name);
+  try {
+    const XLSX = await ensureXlsx();
+    const buf = await f.arrayBuffer();
+    const wb = XLSX.read(buf, { type: 'array' });
+    const wsName = wb.SheetNames[0];
+    const aoa = expandSheetMerges(wb.Sheets[wsName], XLSX.utils.sheet_to_json(wb.Sheets[wsName], { header: 1, defval: '' }));
+    const parsed = parseTableRows(aoa, getDefs(), STATE.dbIndex);
+    if (!parsed || parsed.length === 0) throw new Error('No order items detected in this file.');
+    _cmpUploads[side] = { name: f.name, rows: parsed };
+    await populateCompareSelectors();
+    showToast(`Loaded "${f.name}" (${parsed.length} items) ✓`);
+  } catch (err) {
+    await appAlert('Could not read revision file:\n' + err.message, 'Compare Error');
+  } finally {
+    setLoading(false);
+  }
+}
+
+function renderCompareResults() {
+  const wrap = $('cmpResultsWrap');
+  const kpis = $('cmpKpis');
+  const listEl = $('cmpResultsList');
+  const hint = $('cmpEmptyHint');
+  if (!wrap || !kpis || !listEl) return;
+  if (!_lastDiff) {
+    wrap.hidden = true;
+    if (hint) hint.hidden = false;
+    return;
+  }
+  wrap.hidden = false;
+  if (hint) hint.hidden = true;
+  const s = _lastDiff.summary;
+  const isAr = getLang() === 'ar';
+  kpis.innerHTML = `
+    <div class="diff-kpi add"><div class="k">${isAr ? 'مضاف' : 'Added'}</div><div class="v">+${s.addedCount}</div></div>
+    <div class="diff-kpi rem"><div class="k">${isAr ? 'محذوف' : 'Removed'}</div><div class="v">-${s.removedCount}</div></div>
+    <div class="diff-kpi mod"><div class="k">${isAr ? 'معدّل' : 'Modified'}</div><div class="v">~${s.modifiedCount}</div></div>
+    <div class="diff-kpi"><div class="k">${isAr ? 'ثابت' : 'Same'}</div><div class="v">${s.unchangedCount}</div></div>
+  `;
+  const items = [];
+  if (_cmpFilter === 'ALL' || _cmpFilter === 'ADDED') {
+    _lastDiff.added.forEach(x => items.push({ kind: 'add', badge: isAr ? 'مضاف' : 'ADDED', label: x.label, delta: x.rowB.QtyText ? `${isAr ? 'الكمية:' : 'Qty:'} ${x.rowB.QtyText}` : '' }));
+  }
+  if (_cmpFilter === 'ALL' || _cmpFilter === 'REMOVED') {
+    _lastDiff.removed.forEach(x => items.push({ kind: 'rem', badge: isAr ? 'محذوف' : 'REMOVED', label: x.label, delta: x.rowA.QtyText ? `${isAr ? 'الكمية:' : 'Qty:'} ${x.rowA.QtyText}` : '' }));
+  }
+  if (_cmpFilter === 'ALL' || _cmpFilter === 'MODIFIED') {
+    _lastDiff.modified.forEach(x => items.push({
+      kind: 'mod',
+      badge: isAr ? 'معدّل' : 'MODIFIED',
+      label: x.label,
+      delta: x.changes.map(c => `${c.label}: ${c.from} → ${c.to}`).join(' • ')
+    }));
+  }
+  if (!items.length) {
+    listEl.innerHTML = `<div class="muted" style="text-align:center; padding:12px;">${isAr ? 'لا توجد فروق في هذا الفلتر ✓' : 'No differences in this filter ✓'}</div>`;
+    return;
+  }
+  listEl.innerHTML = items.map(it => `<div class="diff-row ${it.kind}">
+    <div class="diff-row-head">
+      <span>${escHtml(it.label)}</span>
+      <span class="badge ${it.kind === 'add' ? 'b-ok' : (it.kind === 'rem' ? 'b-err' : 'b-warn')}">${escHtml(it.badge)}</span>
+    </div>
+    ${it.delta ? `<div class="diff-delta mono">${escHtml(it.delta)}</div>` : ''}
+  </div>`).join('');
+}
+
+async function openCompareModal() {
+  await populateCompareSelectors();
+  renderCompareResults();
+  openModal('mdlCompare');
 }
 
 function loadSpecsIntoCalc({ typ, line, w1, w2, w3, h, th, L, R, ang, qty, fin, withCov, covTh }) {
@@ -2767,7 +2948,7 @@ function bindEvents() {
   document.querySelectorAll('[data-close-modal]').forEach(btn => {
     btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
   });
-  ['mdlExport', 'mdlPaste', 'mdlEditRow', 'mdlBulk', 'mdlHistory', 'mdlEditHist', 'mdlTemplates', 'mdlDev', 'mdlAccount', 'mdlSetRecovery', 'mdlRefGuide'].forEach(id => {
+  ['mdlExport', 'mdlPaste', 'mdlEditRow', 'mdlBulk', 'mdlHistory', 'mdlEditHist', 'mdlTemplates', 'mdlCompare', 'mdlDev', 'mdlAccount', 'mdlSetRecovery', 'mdlRefGuide'].forEach(id => {
     $(id).addEventListener('click', e => {
       if (e.target === e.currentTarget) closeModal(id);
     });
@@ -2794,6 +2975,47 @@ function bindEvents() {
   $('btnAddManual').addEventListener('click', openAddManualRow);
   $('btnOpenTemplates')?.addEventListener('click', openTemplatesModal);
   $('btnOpenHistory').addEventListener('click', openHistoryModal);
+  $('btnOpenCompare')?.addEventListener('click', openCompareModal);
+  $('inpCmpFileA')?.addEventListener('change', e => handleCompareFileUpload('A', e));
+  $('inpCmpFileB')?.addEventListener('change', e => handleCompareFileUpload('B', e));
+  $('btnRunCompare')?.addEventListener('click', async () => {
+    const a = await resolveCompareSource($('cmpSelA')?.value);
+    const b = await resolveCompareSource($('cmpSelB')?.value);
+    if (!a || !b) { showToast('Select or upload both Rev A and Rev B first.'); return; }
+    _lastDiff = compareOrderRevisions(a.rows, b.rows);
+    _lastDiffNames = { a: a.name, b: b.name };
+    _cmpFilter = 'ALL';
+    document.querySelectorAll('#cmpFilterChips .q-chip').forEach(c => c.classList.toggle('active', c.dataset.cmpFlt === 'ALL'));
+    renderCompareResults();
+    haptic(12);
+  });
+  $('cmpFilterChips')?.addEventListener('click', e => {
+    const chip = e.target.closest('[data-cmp-flt]');
+    if (!chip) return;
+    _cmpFilter = chip.dataset.cmpFlt;
+    document.querySelectorAll('#cmpFilterChips .q-chip').forEach(c => c.classList.toggle('active', c === chip));
+    renderCompareResults();
+  });
+  $('btnCmpCopy')?.addEventListener('click', () => {
+    if (!_lastDiff) return;
+    copyText(buildRevisionDiffSummaryText(_lastDiff, _lastDiffNames.a, _lastDiffNames.b), 'Diff summary copied ✓');
+  });
+  $('btnCmpExport')?.addEventListener('click', async () => {
+    if (!_lastDiff) return;
+    try {
+      const XLSX = await ensureXlsx();
+      const aoa = buildRevisionDiffAoa(_lastDiff, _lastDiffNames.a, _lastDiffNames.b);
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = [{ wch: 11 }, { wch: 7 }, { wch: 36 }, { wch: 11 }, { wch: 11 }, { wch: 12 }, { wch: 12 }, { wch: 44 }];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'BOQ Diff');
+      const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      await shareBlobOrDownload(blob, 'BOQ_Revision_Compare.xlsx', 'BOQ Revision Compare');
+    } catch (err) {
+      await appAlert('Export failed:\n' + err.message, 'Export Error');
+    }
+  });
   $('btnOpenExport').addEventListener('click', () => {
     if (STATE.poRows.length > 0) openModal('mdlExport');
   });
@@ -2946,6 +3168,8 @@ function bindEvents() {
     savePrefs(STATE.prefs);
     renderBomCard();
     renderPoListOnly();
+    updateCalc();
+    if ($('mdlCompare')?.classList.contains('open')) renderCompareResults();
     if (STATE.userIsAdmin) {
       renderAdminInsights();
       loadAdminAuditLog().catch(() => {});

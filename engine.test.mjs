@@ -34,6 +34,8 @@ import {
   escapeCsvCell
 } from './engine.js';
 import { APP_VERSION, DEFAULT_GIST_CONFIG, DESKTOP_JSON_FIELDS, CAD_TYPES } from './catalog.js';
+import { buildCadSvg } from './cad-svg.js';
+import { compareOrderRevisions, buildRevisionDiffSummaryText, buildRevisionDiffAoa } from './order-diff.js';
 
 const DEFS = { Fin: 'HDG50', R: 200, L: 3000, CovTH: 0, CovMode: 'AUTO' };
 
@@ -335,7 +337,7 @@ test('v1.0.0: stripForDesktopJson sets typed defaults & version/Gist config are 
   assert.strictEqual(stripped[0].HasHardBlock, false);
   assert.strictEqual(stripped[0].W1, 0);
   assert.strictEqual(stripped[0].SapMain, '');
-  assert.equal(APP_VERSION, '1.1.0');
+  assert.equal(APP_VERSION, '1.2.0');
   assert.equal(DEFAULT_GIST_CONFIG.user, '');
   assert.equal(DEFAULT_GIST_CONFIG.id, '');
 });
@@ -524,4 +526,41 @@ test('v5.1.0: computeUsageStats aggregates match rate and top CAD types, finishe
   assert.equal(st.topTypes[0].label, 'ST');
   assert.equal(st.topFinishes[0].label, 'HDG50');
   assert.equal(st.topWidths[0].label, 'W300');
+});
+
+test('v1.2.0: buildCadSvg renders valid vector diagrams for ST, HE, HT, HC, CR, LR, VOE, VIE & CCHAN with zero pricing', () => {
+  for (const typ of ['ST', 'SD', 'LADDER', 'CCHAN', 'SC_COV', 'HE', 'HT', 'HC', 'CR', 'LR', 'VOE', 'VIE', 'VT', 'VC']) {
+    const svg = buildCadSvg({ typ, line: 'TRAY', w1: 300, w2: 150, h: 100, th: 1.5, R: 200, L: 3000, ang: 90, withCov: typ === 'ST' });
+    assert.ok(svg.startsWith('<svg') && svg.trim().endsWith('</svg>'), `Invalid SVG for ${typ}`);
+    assert.ok(svg.includes(typ), `Missing type label in SVG for ${typ}`);
+    assert.doesNotMatch(svg, /\b(?:EGP|VAT|Price|Pricing)\b/i);
+  }
+  const voe = buildCadSvg({ typ: 'VOE', line: 'TRAY', w1: 300, h: 100, th: 1.5, R: 200, ang: 90 }, { print: true });
+  assert.match(voe, /Bend axis: H = 100 mm/);
+  assert.match(voe, /kgrid_VOE_p/);
+});
+
+test('v1.2.0: compareOrderRevisions accurately detects added, removed, modified & unchanged rows', () => {
+  const revA = [
+    { PoSn: '1', CadType: 'ST', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, L: 3000, Finish: 'HDG50', QtyText: '10 M', WithCover: false, SapMain: '1001' },
+    { PoSn: '2', CadType: 'HE', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, R: 200, Finish: 'HDG50', QtyText: '2 Pcs', WithCover: false, SapMain: '1002' },
+    { PoSn: '3', CadType: 'CR', LineType: 'TRAY', W1: 300, W2: 150, H: 100, TH: 1.5, Finish: 'HDG50', QtyText: '1 Pcs', WithCover: false, SapMain: '1003' }
+  ];
+  const revB = [
+    { PoSn: '1', CadType: 'ST', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, L: 3000, Finish: 'HDG50', QtyText: '25 M', WithCover: false, SapMain: '1001' }, // modified qty
+    { PoSn: '2', CadType: 'HE', LineType: 'TRAY', W1: 300, H: 100, TH: 1.5, R: 200, Finish: 'HDG50', QtyText: '2 Pcs', WithCover: false, SapMain: '1002' }, // unchanged
+    { PoSn: '4', CadType: 'HT', LineType: 'TRAY', W1: 300, W2: 200, H: 100, TH: 1.5, R: 200, Finish: 'GL', QtyText: '3 Pcs', WithCover: true, SapMain: '' } // added
+  ];
+  const diff = compareOrderRevisions(revA, revB);
+  assert.deepEqual(diff.summary, { aCount: 3, bCount: 3, addedCount: 1, removedCount: 1, modifiedCount: 1, unchangedCount: 1 });
+  assert.equal(diff.modified[0].changes[0].label, 'Qty');
+  assert.equal(diff.modified[0].changes[0].from, '10 M');
+  assert.equal(diff.modified[0].changes[0].to, '25 M');
+
+  const txt = buildRevisionDiffSummaryText(diff, 'Rev0', 'Rev1');
+  assert.match(txt, /\+Added: 1 \| -Removed: 1 \| ~Modified: 1 \| =Same: 1/);
+  assert.doesNotMatch(txt, /EGP|VAT|Price/i);
+
+  const aoa = buildRevisionDiffAoa(diff, 'Rev0', 'Rev1');
+  assert.equal(aoa.length, 6); // 2 headers + 4 items
 });
