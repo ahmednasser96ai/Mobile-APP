@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA Mobile APP v1.2.0 — Auth, Optional Recovery Email, OTP Reset, Cloud Sync & OneDrive Auto-Sync
+// KAMA Mobile APP v1.2.1 — Auth (No Auto-Login on Reopen), Optional Recovery Email, OTP Reset, Cloud Sync & OneDrive Auto-Sync
 // ============================================================================
 // 100% Free Firebase Spark Plan (No Credit Card / No Blaze / No IT Needed!)
 // - Every user has their own password (protects personal data per user).
@@ -11,6 +11,9 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {
   getAuth,
+  setPersistence,
+  inMemoryPersistence,
+  browserSessionPersistence,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -240,12 +243,42 @@ async function evaluateCurrentUser(user) {
   };
 }
 
+const OAUTH_REDIRECT_FLAG = 'kama_oauth_redirect_pending';
+let _authReadyPromise = null;
+
 export function initFirebaseAuth(callback) {
-  getRedirectResult(auth).catch(() => {});
-  return onAuthStateChanged(auth, async user => {
-    const state = await evaluateCurrentUser(user);
-    callback(state);
+  let unsub = null;
+  let cancelled = false;
+  const pendingRedirect = (() => {
+    try { return sessionStorage.getItem(OAUTH_REDIRECT_FLAG) === '1'; } catch { return false; }
+  })();
+
+  if (pendingRedirect) {
+    try { sessionStorage.removeItem(OAUTH_REDIRECT_FLAG); } catch {}
+    _authReadyPromise = getRedirectResult(auth)
+      .catch(() => null)
+      .finally(() => setPersistence(auth, inMemoryPersistence).catch(() => {}));
+  } else {
+    localStorage.removeItem('kama_approved_uid');
+    localStorage.removeItem('kama_admin_uid');
+    // Always require fresh sign-in whenever the app is closed and reopened
+    _authReadyPromise = signOut(auth)
+      .catch(() => {})
+      .then(() => setPersistence(auth, inMemoryPersistence).catch(() => {}));
+  }
+
+  _authReadyPromise.finally(() => {
+    if (cancelled) return;
+    unsub = onAuthStateChanged(auth, async user => {
+      const state = await evaluateCurrentUser(user);
+      callback(state);
+    });
   });
+
+  return () => {
+    cancelled = true;
+    if (unsub) unsub();
+  };
 }
 
 export async function syncUserProfileToFirestore(user, initialRecoveryEmail = '', initialName = '') {
@@ -298,6 +331,7 @@ export async function syncUserProfileToFirestore(user, initialRecoveryEmail = ''
 }
 
 export async function signInCompanyUser(email, password) {
+  if (_authReadyPromise) await _authReadyPromise;
   const e = normalizeEmail(email);
   if (!isCompanyEmail(e)) {
     throw new Error(`Only @${ALLOWED_DOMAIN} emails are allowed.`);
@@ -307,6 +341,7 @@ export async function signInCompanyUser(email, password) {
 }
 
 export async function signUpCompanyUser(email, password, fullName, recoveryEmail = '') {
+  if (_authReadyPromise) await _authReadyPromise;
   const e = normalizeEmail(email);
   if (!isCompanyEmail(e)) {
     throw new Error(`Only @${ALLOWED_DOMAIN} emails are allowed.`);
@@ -334,12 +369,15 @@ export async function signUpCompanyUser(email, password, fullName, recoveryEmail
 }
 
 export async function signInWithGoogleAdmin() {
+  if (_authReadyPromise) await _authReadyPromise;
   try {
     const cred = await signInWithPopup(auth, googleProvider);
     return cred.user;
   } catch (err) {
     const code = String((err && err.code) || '').toLowerCase();
     if (code.includes('popup-blocked')) {
+      await setPersistence(auth, browserSessionPersistence);
+      try { sessionStorage.setItem(OAUTH_REDIRECT_FLAG, '1'); } catch {}
       await signInWithRedirect(auth, googleProvider);
       return null;
     }

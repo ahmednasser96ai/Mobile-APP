@@ -1,5 +1,5 @@
 // ============================================================================
-// KAMA CAD & ERP MOBILE PRO v1.2.0 — UI Controller (Event Delegation, Zero XSS)
+// KAMA CAD & ERP MOBILE PRO v1.2.1 — UI Controller (Event Delegation, Zero XSS)
 // ============================================================================
 import {
   APP_VERSION,
@@ -3895,6 +3895,8 @@ function applyAuthStateUi(state) {
   syncPoDataChanged(true);
   signOutBtn.hidden = true;
   if (accountBtn) accountBtn.hidden = true;
+  if ($('authPass')) $('authPass').value = '';
+  if ($('authEmail')) $('authEmail').value = '';
   overlay.hidden = false;
   formView.hidden = false;
   if (state.error) setAuthMsg(state.error, false, 'authMsg');
