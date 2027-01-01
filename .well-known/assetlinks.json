@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.kamamanufacturing.mobileapp",
+      "sha256_cert_fingerprints": [
+        "6D:4E:E8:E1:84:C7:B7:84:DD:97:53:D6:E1:84:9E:9B:AB:D2:A6:F7:2D:FC:39:FC:EF:5A:E7:C0:BE:E9:02:97"
+      ]
+    }
+  }
+]
